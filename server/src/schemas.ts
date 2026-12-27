@@ -122,6 +122,7 @@ export const wheelSchema = z.object({
   title: noControlChars(z.string().min(1).max(120)),
   description: noControlChars(z.string().max(500)).optional(),
   favorite: z.boolean().optional(),
+  rouletteStyle: z.enum(['european', 'american']).optional(),
   autoNormalize: z.boolean(),
   skin: wheelSkinIdSchema.optional(),
   paletteId: slicePaletteIdSchema.optional(),

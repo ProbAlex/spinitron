@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Copy,
+  Disc3,
   Download,
   FolderInput,
   GitBranch,
@@ -18,6 +19,7 @@ import { useSpinitronStore } from '../../store/useSpinitronStore';
 import { MiniWheelThumb } from './MiniWheelThumb';
 import { computeWheelAutoLeafCount } from '../../core/probability';
 import { buildSingleWheelBackupJson, triggerFileDownload } from '../../core/importExport';
+import type { RouletteStyle } from '../../core/types';
 
 type LibraryFilter = 'all' | 'favorites' | 'top-level';
 
@@ -31,6 +33,7 @@ export function LibraryView() {
   const setNav = useSpinitronStore((s) => s.setNav);
   const setImportExportOpen = useSpinitronStore((s) => s.setImportExportOpen);
   const createWheel = useSpinitronStore((s) => s.createWheel);
+  const createRouletteWheel = useSpinitronStore((s) => s.createRouletteWheel);
   const duplicateWheel = useSpinitronStore((s) => s.duplicateWheel);
   const deleteWheel = useSpinitronStore((s) => s.deleteWheel);
   const toggleFavoriteWheel = useSpinitronStore((s) => s.toggleFavoriteWheel);
@@ -41,6 +44,8 @@ export function LibraryView() {
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [newWheelKind, setNewWheelKind] = useState<'standard' | 'roulette'>('standard');
+  const [newRouletteStyle, setNewRouletteStyle] = useState<RouletteStyle>('european');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
@@ -110,9 +115,13 @@ export function LibraryView() {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const title = newTitle.trim() || 'New Wheel';
-    createWheel(title);
+    if (newWheelKind === 'roulette') {
+      createRouletteWheel(newTitle.trim() || 'Roulette', newRouletteStyle);
+    } else {
+      createWheel(newTitle.trim() || 'New Wheel');
+    }
     setNewTitle('');
+    setNewWheelKind('standard');
     setCreating(false);
     setNav('spin');
   };
@@ -248,6 +257,18 @@ export function LibraryView() {
                   }}
                 >
                   Active
+                </span>
+              )}
+              {wheel.rouletteStyle && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-elevated)',
+                    color: 'var(--accent-ink)',
+                  }}
+                >
+                  <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
+                  Roulette ({wheel.rouletteStyle === 'american' ? '38' : '37'})
                 </span>
               )}
               {isSubWheel && (
@@ -455,53 +476,182 @@ export function LibraryView() {
       {creating && (
         <form
           onSubmit={handleCreate}
-          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 rounded-2xl border p-3.5"
+          className="space-y-3 rounded-2xl border p-3.5"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-strong)',
           }}
         >
-          <input
-            type="text"
-            autoFocus
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Name your new wheel (e.g. Friday Movies, Team Standup)..."
-            aria-label="New wheel title"
-            maxLength={120}
-            className="flex-1 min-w-0 rounded-xl border px-3.5 py-2 text-sm"
-            style={{
-              backgroundColor: 'var(--bg-base)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
-            }}
-          />
-          <div className="flex items-center gap-2 justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                setCreating(false);
-                setNewTitle('');
-              }}
-              className="pressable surface-hover rounded-full border px-3.5 py-2 text-xs font-medium cursor-pointer"
+          {/* Wheel format selector: Standard Wheel vs True Roulette */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="New wheel type"
+              className="inline-flex rounded-xl border p-0.5"
               style={{
+                backgroundColor: 'var(--bg-base)',
                 borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
               }}
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="pressable accent-hover inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold cursor-pointer"
+              <button
+                type="button"
+                aria-pressed={newWheelKind === 'standard'}
+                onClick={() => setNewWheelKind('standard')}
+                className="pressable rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor:
+                    newWheelKind === 'standard' ? 'var(--bg-surface-elevated)' : 'transparent',
+                  color:
+                    newWheelKind === 'standard' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  border:
+                    newWheelKind === 'standard'
+                      ? '1px solid var(--border-strong)'
+                      : '1px solid transparent',
+                }}
+              >
+                Standard Wheel
+              </button>
+              <button
+                type="button"
+                aria-pressed={newWheelKind === 'roulette'}
+                onClick={() => setNewWheelKind('roulette')}
+                className="pressable inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor:
+                    newWheelKind === 'roulette' ? 'var(--bg-surface-elevated)' : 'transparent',
+                  color:
+                    newWheelKind === 'roulette' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  border:
+                    newWheelKind === 'roulette'
+                      ? '1px solid var(--border-strong)'
+                      : '1px solid transparent',
+                }}
+              >
+                <Disc3 className="h-3.5 w-3.5" style={{ color: 'var(--accent-ink)' }} />
+                True Roulette
+              </button>
+            </div>
+
+            {newWheelKind === 'roulette' && (
+              <div
+                role="group"
+                aria-label="Roulette table layout"
+                className="inline-flex items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={newRouletteStyle === 'european'}
+                  onClick={() => setNewRouletteStyle('european')}
+                  className="pressable surface-hover rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      newRouletteStyle === 'european'
+                        ? 'var(--accent-soft)'
+                        : 'var(--bg-base)',
+                    borderColor:
+                      newRouletteStyle === 'european'
+                        ? 'var(--border-strong)'
+                        : 'var(--border-subtle)',
+                    color:
+                      newRouletteStyle === 'european'
+                        ? 'var(--text-primary)'
+                        : 'var(--text-secondary)',
+                  }}
+                >
+                  Single Zero (37)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={newRouletteStyle === 'american'}
+                  onClick={() => setNewRouletteStyle('american')}
+                  className="pressable surface-hover rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      newRouletteStyle === 'american'
+                        ? 'var(--accent-soft)'
+                        : 'var(--bg-base)',
+                    borderColor:
+                      newRouletteStyle === 'american'
+                        ? 'var(--border-strong)'
+                        : 'var(--border-subtle)',
+                    color:
+                      newRouletteStyle === 'american'
+                        ? 'var(--text-primary)'
+                        : 'var(--text-secondary)',
+                  }}
+                >
+                  Double Zero (38)
+                </button>
+              </div>
+            )}
+          </div>
+
+          {newWheelKind === 'roulette' && (
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              3 editable options with authentic staggered pockets:{' '}
+              <span className="font-mono-num font-medium" style={{ color: 'var(--text-primary)' }}>
+                Red 18 ({newRouletteStyle === 'american' ? '47.4%' : '48.6%'})
+              </span>
+              {' · '}
+              <span className="font-mono-num font-medium" style={{ color: 'var(--text-primary)' }}>
+                Black 18 ({newRouletteStyle === 'american' ? '47.4%' : '48.6%'})
+              </span>
+              {' · '}
+              <span className="font-mono-num font-medium" style={{ color: 'var(--text-primary)' }}>
+                Green {newRouletteStyle === 'american' ? '2 (5.3%)' : '1 (2.7%)'}
+              </span>
+              .
+            </p>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <input
+              type="text"
+              autoFocus
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder={
+                newWheelKind === 'roulette'
+                  ? 'Name your roulette wheel (defaults to "Roulette")...'
+                  : 'Name your new wheel (e.g. Friday Movies, Team Standup)...'
+              }
+              aria-label="New wheel title"
+              maxLength={120}
+              className="flex-1 min-w-0 rounded-xl border px-3.5 py-2 text-sm"
               style={{
-                backgroundColor: 'var(--accent)',
-                color: 'var(--text-on-accent)',
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
               }}
-            >
-              Create &amp; Open
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
+            />
+            <div className="flex items-center gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating(false);
+                  setNewTitle('');
+                  setNewWheelKind('standard');
+                }}
+                className="pressable surface-hover rounded-full border px-3.5 py-2 text-xs font-medium cursor-pointer"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="pressable accent-hover inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--text-on-accent)',
+                }}
+              >
+                {newWheelKind === 'roulette' ? 'Create Roulette' : 'Create & Open'}
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </form>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import {
   Check,
   ChevronDown,
+  Disc3,
   GitBranch,
   Library,
   Pencil,
@@ -34,6 +35,7 @@ export function WheelSwitcherBar({
   const updateWheel = useSpinitronStore((s) => s.updateWheel);
   const toggleFavoriteWheel = useSpinitronStore((s) => s.toggleFavoriteWheel);
   const createWheel = useSpinitronStore((s) => s.createWheel);
+  const createRouletteWheel = useSpinitronStore((s) => s.createRouletteWheel);
   const setNav = useSpinitronStore((s) => s.setNav);
   const setStudioOpen = useSpinitronStore((s) => s.setStudioOpen);
   const pushToast = useSpinitronStore((s) => s.pushToast);
@@ -439,6 +441,13 @@ export function WheelSwitcherBar({
                       <span className="truncate font-medium">{w.title}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 shrink-0">
+                      {w.rouletteStyle && (
+                        <Disc3
+                          className="h-3.5 w-3.5"
+                          style={{ color: 'var(--accent-ink)' }}
+                          aria-label="True Roulette wheel"
+                        />
+                      )}
                       {isSub && !isFavorite && (
                         <span
                           className="text-[10px] rounded px-1.5 py-0.5"
@@ -473,28 +482,45 @@ export function WheelSwitcherBar({
 
             {/* Footer actions outside role="listbox" */}
             <div
-              className="mt-1.5 pt-1.5 flex items-center gap-1.5"
+              className="mt-1.5 pt-1.5 space-y-1"
               style={{ borderTop: '1px solid var(--border-subtle)' }}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  createWheel('New Wheel');
-                  setMenuOpen(false);
-                }}
-                className="pressable surface-hover flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                New Wheel
-              </button>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    createWheel('New Wheel');
+                    setMenuOpen(false);
+                  }}
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  New Wheel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    createRouletteWheel('Roulette', 'european');
+                    setMenuOpen(false);
+                  }}
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <Disc3
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: 'var(--accent-ink)' }}
+                  />
+                  True Roulette
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
                   setNav('library');
                 }}
-                className="pressable surface-hover flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
+                className="pressable surface-hover flex w-full items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 <Library className="h-3.5 w-3.5" />

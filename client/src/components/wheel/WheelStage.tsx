@@ -20,6 +20,7 @@ import {
   computeLeafOdds,
   formatPercentage,
   pickWeightedSlice,
+  resolveDisplaySlices,
   resolveWheelSlices,
 } from '../../core/probability';
 import { WHEEL_SKINS } from '../../core/themes';
@@ -213,6 +214,19 @@ export function WheelStage({
     [slices],
   );
 
+  const displaySlices = useMemo(
+    () =>
+      currentWheel
+        ? resolveDisplaySlices(currentWheel.id, effectiveWheels, ancestorWheelIds)
+        : [],
+    [currentWheel, effectiveWheels, ancestorWheelIds],
+  );
+
+  const activeDisplaySlices = useMemo(
+    () => displaySlices.filter((s) => s.status === 'active' && s.effectiveWeight > 0),
+    [displaySlices],
+  );
+
   const leafOdds = useMemo(
     () =>
       rootWheel ? computeLeafOdds(rootWheel.id, effectiveWheels) : [],
@@ -233,7 +247,7 @@ export function WheelStage({
       wheelsMap: Record<string, Wheel>,
       ancestors?: ReadonlySet<string>,
     ) => {
-      const targetSlices = resolveWheelSlices(targetWheelId, wheelsMap, ancestors);
+      const targetSlices = resolveDisplaySlices(targetWheelId, wheelsMap, ancestors);
       const winner = pickWeightedSlice(targetSlices);
       if (!winner) {
         setIsSpinning(false);
@@ -362,7 +376,7 @@ export function WheelStage({
       }
 
       setIsSpinning(false);
-      setHighlightedSliceId(winner.option.id);
+      setHighlightedSliceId(winner.pocketKey ?? winner.option.id);
 
       // Check if winner is a valid, non-cyclic, non-empty linked sub-wheel
       if (winner.option.kind === 'wheel' && winner.option.linkedWheelId) {
@@ -468,10 +482,11 @@ export function WheelStage({
         autoRemoved = true;
       }
 
+      const winPercentage = winner.logicalPercentage ?? winner.percentage;
       const oddsText =
         endToEndPercentage !== undefined
           ? `${formatPercentage(endToEndPercentage)} overall odds`
-          : `${formatPercentage(winner.percentage)} odds`;
+          : `${formatPercentage(winPercentage)} odds`;
 
       setLiveAnnouncement(`Selected outcome: ${winner.option.label}. ${oddsText}.`);
 
@@ -481,7 +496,7 @@ export function WheelStage({
         wheelId: currentWheel.id,
         wheelTitle: currentWheel.title,
         breadcrumbs,
-        localPercentage: winner.percentage,
+        localPercentage: winPercentage,
         localOutcomeCount: activeSlices.length,
         endToEndPercentage,
         totalLeafCount,
@@ -676,9 +691,11 @@ export function WheelStage({
   const canRemoveWinner = winnerBanner !== null && leafOdds.length > 1;
   const isBusy = isSpinning || cascadeBannerLabel !== null;
   const showMobileOptionsBtn = Boolean(onOpenOptions && !isWheelReadOnly(currentWheel.id));
-  const weightModeLabel = currentWheel.autoNormalize
-    ? 'Auto-Normalized'
-    : 'Custom Weights';
+  const weightModeLabel = currentWheel.rouletteStyle
+    ? `True Roulette · ${activeDisplaySlices.length} pockets`
+    : currentWheel.autoNormalize
+      ? 'Auto-Normalized'
+      : 'Custom Weights';
 
   return (
     <section
@@ -806,7 +823,7 @@ export function WheelStage({
       {/* Wheel Canvas Container + Floating Cascade Pill / Empty Overlay */}
       <div className="relative flex w-full max-w-[540px] flex-col items-center justify-center">
         <WheelCanvasView
-          slices={slices}
+          slices={displaySlices}
           skin={activeSkin}
           themeId={theme}
           paletteId={activePalette}

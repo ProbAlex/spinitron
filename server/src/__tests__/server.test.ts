@@ -184,6 +184,20 @@ describe('workspaceDataSchema validation', () => {
     expect(res.success).toBe(true);
   });
 
+  it('accepts valid rouletteStyle values and rejects unknown ones', () => {
+    const wsEu = makeValidStarterWorkspace();
+    wsEu.wheels['wheel-dinner']!.rouletteStyle = 'european';
+    expect(workspaceDataSchema.safeParse(wsEu).success).toBe(true);
+
+    const wsUs = makeValidStarterWorkspace();
+    wsUs.wheels['wheel-dinner']!.rouletteStyle = 'american';
+    expect(workspaceDataSchema.safeParse(wsUs).success).toBe(true);
+
+    const wsBad = makeValidStarterWorkspace();
+    (wsBad.wheels['wheel-dinner'] as Record<string, unknown>).rouletteStyle = 'french-invalid';
+    expect(workspaceDataSchema.safeParse(wsBad).success).toBe(false);
+  });
+
   it('rejects more than 200 wheels', () => {
     const ws = makeValidStarterWorkspace();
     const baseWheel = ws.wheels['wheel-asian']!;

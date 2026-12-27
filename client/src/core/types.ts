@@ -35,6 +35,8 @@ export type SlicePaletteId =
 
 export type NavDestination = 'spin' | 'coin' | 'library';
 
+export type RouletteStyle = 'european' | 'american';
+
 export interface WheelOption {
   id: string;
   label: string;
@@ -51,6 +53,7 @@ export interface Wheel {
   title: string;
   description?: string;
   favorite?: boolean;
+  rouletteStyle?: RouletteStyle;
   autoNormalize: boolean;
   skin?: WheelSkinId;
   paletteId?: SlicePaletteId;
@@ -104,11 +107,14 @@ export type SliceStatus =
 
 export interface ResolvedSlice {
   option: WheelOption;
+  pocketKey?: string;
   effectiveWeight: number;
   autoWeight: number;
   leafCount: number;
   probability: number;
   percentage: number;
+  logicalProbability?: number;
+  logicalPercentage?: number;
   startAngle: number;
   endAngle: number;
   status: SliceStatus;

@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ClipboardPaste,
   CornerDownRight,
+  Disc3,
   ExternalLink,
   Eye,
   EyeOff,
@@ -132,6 +133,7 @@ export function OptionsPanel({
   const shuffleOptions = useSpinitronStore((s) => s.shuffleOptions);
   const sortOptions = useSpinitronStore((s) => s.sortOptions);
   const toggleAutoNormalize = useSpinitronStore((s) => s.toggleAutoNormalize);
+  const setWheelRouletteStyle = useSpinitronStore((s) => s.setWheelRouletteStyle);
   const resetWeightsToAuto = useSpinitronStore((s) => s.resetWeightsToAuto);
   const harmonizeSliceColors = useSpinitronStore((s) => s.harmonizeSliceColors);
   const createAndLinkSubWheel = useSpinitronStore((s) => s.createAndLinkSubWheel);
@@ -374,6 +376,103 @@ export function OptionsPanel({
           </div>
         )}
       </div>
+
+      {/* True Roulette staggered pocket layout controls (shown on True Roulette wheels) */}
+      {wheel.rouletteStyle && (
+        <div
+          className="space-y-2 rounded-xl border p-2.5 shrink-0"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-semibold"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Disc3 className="h-3.5 w-3.5" style={{ color: 'var(--accent-ink)' }} />
+              True Roulette Layout
+            </span>
+            <span
+              className="font-mono-num text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {wheel.rouletteStyle === 'american' ? '38 pockets' : '37 pockets'}
+            </span>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Roulette pocket layout"
+            className="grid grid-cols-3 rounded-lg border p-0.5 gap-0.5"
+            style={{
+              backgroundColor: 'var(--bg-base)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <button
+              type="button"
+              disabled={isWheelSpinning}
+              aria-pressed={wheel.rouletteStyle === 'european'}
+              onClick={() => setWheelRouletteStyle(wheelId, 'european')}
+              className="pressable rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor:
+                  wheel.rouletteStyle === 'european'
+                    ? 'var(--bg-surface-elevated)'
+                    : 'transparent',
+                color:
+                  wheel.rouletteStyle === 'european'
+                    ? 'var(--text-primary)'
+                    : 'var(--text-muted)',
+                border:
+                  wheel.rouletteStyle === 'european'
+                    ? '1px solid var(--border-strong)'
+                    : '1px solid transparent',
+              }}
+            >
+              Single 0 (37)
+            </button>
+            <button
+              type="button"
+              disabled={isWheelSpinning}
+              aria-pressed={wheel.rouletteStyle === 'american'}
+              onClick={() => setWheelRouletteStyle(wheelId, 'american')}
+              className="pressable rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor:
+                  wheel.rouletteStyle === 'american'
+                    ? 'var(--bg-surface-elevated)'
+                    : 'transparent',
+                color:
+                  wheel.rouletteStyle === 'american'
+                    ? 'var(--text-primary)'
+                    : 'var(--text-muted)',
+                border:
+                  wheel.rouletteStyle === 'american'
+                    ? '1px solid var(--border-strong)'
+                    : '1px solid transparent',
+              }}
+            >
+              Double 00 (38)
+            </button>
+            <button
+              type="button"
+              disabled={isWheelSpinning}
+              aria-pressed={false}
+              onClick={() => setWheelRouletteStyle(wheelId, undefined)}
+              className="pressable rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+              style={{
+                color: 'var(--text-secondary)',
+                border: '1px solid transparent',
+              }}
+            >
+              Standard
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mode segmented binary switch: Auto-Normalize vs Custom Weights */}
       <div className="space-y-2 shrink-0">

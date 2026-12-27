@@ -624,11 +624,17 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
         ? (w.paletteId as SlicePaletteId)
         : undefined;
 
+    const validRouletteStyle =
+      w.rouletteStyle === 'european' || w.rouletteStyle === 'american'
+        ? w.rouletteStyle
+        : undefined;
+
     wheels[id] = {
       id,
       title: sanitizeLabel(w.title, 'Untitled Wheel'),
       ...(desc ? { description: desc } : {}),
       ...(w.favorite === true ? { favorite: true } : {}),
+      ...(validRouletteStyle ? { rouletteStyle: validRouletteStyle } : {}),
       autoNormalize: w.autoNormalize !== false,
       ...(validSkin ? { skin: validSkin } : {}),
       ...(validPalette ? { paletteId: validPalette } : {}),

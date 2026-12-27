@@ -129,6 +129,45 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
 
     await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
 
+    // Create a True Roulette wheel right from the "+ New Wheel" creator
+    await page.getByRole('button', { name: /new wheel/i }).click();
+    await page.getByRole('button', { name: /true roulette/i }).click();
+    await page.getByLabel(/new wheel title/i).fill('Monte Carlo Roulette');
+    await page.getByRole('button', { name: /create roulette/i }).click();
+
+    // Verify staggered 37-pocket European layout & logical odds (48.6%, 48.6%, 2.7%)
+    await expect(page.getByText(/True Roulette · 37 pockets/i)).toBeVisible();
+    await expect(page.getByText('48.6%')).toHaveCount(2);
+    await expect(page.getByText('2.7%')).toBeVisible();
+
+    // Dismiss creation toast for a clean screenshot of the True Roulette wheel
+    const rouletteToastDismiss = page.getByRole('button', { name: /dismiss notification/i });
+    if (await rouletteToastDismiss.count()) {
+      await rouletteToastDismiss.first().click();
+    }
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-true-roulette.png') });
+
+    // Toggle to Double Zero (38 pockets: 47.4% / 47.4% / 5.3%) and spin
+    await page.getByRole('button', { name: /double 00 \(38\)/i }).click();
+    await expect(page.getByText(/True Roulette · 38 pockets/i)).toBeVisible();
+    await expect(page.getByText('47.4%')).toHaveCount(2);
+    await expect(page.getByText('5.3%')).toBeVisible();
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByTestId('spin-cta').click();
+    await expect(page.getByRole('button', { name: 'Spin Again', exact: true })).toBeVisible({ timeout: 10_000 });
+    // Winner banner must display logical odds (47.4% or 5.3%), never a single-pocket 2.6%
+    const winnerText = await page.getByRole('dialog').innerText();
+    expect(winnerText).toMatch(/1 of 3 outcomes · (47\.4%|5\.3%)/);
+    await page.getByRole('button', { name: /^done$/i }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // Return to Library for Import & Export test & verify Roulette card thumbnail/badge
+    await page.getByRole('button', { name: /^library$/i }).first().click();
+    await expect(page.getByText(/Roulette \(38\)/i)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
+
     // Import & Export modal: import Wheel of Names URL query string
     await page.getByRole('button', { name: /import/i }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();

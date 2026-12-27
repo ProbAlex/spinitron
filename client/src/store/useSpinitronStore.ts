@@ -5,6 +5,7 @@ import type {
   CoinConfig,
   CoinFlipRecord,
   NavDestination,
+  RouletteStyle,
   SlicePaletteId,
   ThemeId,
   Wheel,
@@ -71,6 +72,8 @@ interface SpinitronState {
   // Wheel CRUD
   setActiveWheel: (wheelId: string) => void;
   createWheel: (title: string, initialOptions?: WheelOption[]) => string;
+  createRouletteWheel: (title?: string, style?: RouletteStyle) => string;
+  setWheelRouletteStyle: (wheelId: string, style: RouletteStyle | undefined) => void;
   duplicateWheel: (wheelId: string) => string | null;
   deleteWheel: (wheelId: string) => void;
   updateWheel: (wheelId: string, patch: Partial<Omit<Wheel, 'id' | 'options'>>) => void;
@@ -213,6 +216,7 @@ function areWheelsStructurallyEqual(a: Wheel, b: Wheel): boolean {
     a.title !== b.title ||
     (a.description ?? '') !== (b.description ?? '') ||
     Boolean(a.favorite) !== Boolean(b.favorite) ||
+    (a.rouletteStyle ?? '') !== (b.rouletteStyle ?? '') ||
     a.autoNormalize !== b.autoNormalize ||
     (a.skin ?? '') !== (b.skin ?? '') ||
     (a.paletteId ?? '') !== (b.paletteId ?? '') ||
@@ -594,6 +598,113 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
         { recordUndo: true },
       );
       return id;
+    },
+
+    createRouletteWheel: (title, style = 'european') => {
+      const id = makeId('wheel');
+      const now = new Date().toISOString();
+      const cleanTitle = (title ?? '').trim().slice(0, 120) || 'Roulette';
+      const greenWeight = style === 'american' ? 2 : 1;
+      const options: WheelOption[] = [
+        {
+          id: makeId('opt'),
+          label: 'Red',
+          kind: 'item',
+          enabled: true,
+          weightMode: 'manual',
+          manualWeight: 18,
+          color: '#c61e32',
+        },
+        {
+          id: makeId('opt'),
+          label: 'Black',
+          kind: 'item',
+          enabled: true,
+          weightMode: 'manual',
+          manualWeight: 18,
+          color: '#181418',
+        },
+        {
+          id: makeId('opt'),
+          label: 'Green',
+          kind: 'item',
+          enabled: true,
+          weightMode: 'manual',
+          manualWeight: greenWeight,
+          color: '#15804f',
+        },
+      ];
+      const wheel: Wheel = {
+        id,
+        title: cleanTitle,
+        description:
+          style === 'american'
+            ? 'Double-zero roulette (18 Red, 18 Black, 2 Green)'
+            : 'Single-zero roulette (18 Red, 18 Black, 1 Green)',
+        rouletteStyle: style,
+        skin: 'grand-roulette',
+        autoNormalize: false,
+        spinDurationSec: 5.2,
+        removeWinnerAfterSpin: false,
+        options,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitWorkspace(
+        (prev) => ({
+          ...prev,
+          activeWheelId: id,
+          wheels: { ...prev.wheels, [id]: wheel },
+          wheelOrder: [id, ...prev.wheelOrder],
+        }),
+        { recordUndo: true },
+      );
+      get().pushToast(`Created "${cleanTitle}" (${style === 'american' ? '38-pocket' : '37-pocket'} roulette)`, {
+        variant: 'success',
+        canUndo: true,
+      });
+      return id;
+    },
+
+    setWheelRouletteStyle: (wheelId, style) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w || w.rouletteStyle === style) return prev;
+          const nextOptions = w.options.map((opt) => {
+            if (!style) return opt;
+            const isGreenCandidate =
+              /green|zero|\b00?\b/i.test(opt.label) ||
+              (opt.weightMode === 'manual' && (opt.manualWeight === 1 || opt.manualWeight === 2));
+            if (
+              isGreenCandidate &&
+              opt.weightMode === 'manual' &&
+              (opt.manualWeight === 1 || opt.manualWeight === 2)
+            ) {
+              return { ...opt, manualWeight: style === 'american' ? 2 : 1 };
+            }
+            return opt;
+          });
+          const updated: Wheel = {
+            ...w,
+            options: nextOptions,
+            updatedAt: new Date().toISOString(),
+          };
+          if (style) {
+            updated.rouletteStyle = style;
+          } else {
+            delete updated.rouletteStyle;
+          }
+          return {
+            ...prev,
+            wheels: {
+              ...prev.wheels,
+              [wheelId]: updated,
+            },
+          };
+        },
+        { recordUndo: true },
+      );
     },
 
     duplicateWheel: (wheelId) => {

@@ -1,6 +1,7 @@
 import type {
   LeafOddsEntry,
   ResolvedSlice,
+  RouletteStyle,
   SliceStatus,
   Wheel,
   WheelOption,
@@ -469,6 +470,207 @@ export function collectReachableWheelIds(
 
   dfs(rootWheelId);
   return ordered;
+}
+
+/**
+ * Interleaves weighted counts smoothly to minimize adjacent duplicate slices.
+ */
+function interleaveCounts(items: Array<{ idx: number; count: number }>): number[] {
+  const total = items.reduce((sum, item) => sum + item.count, 0);
+  const emitted = items.map(() => 0);
+  const sequence: number[] = [];
+  let prevIdx = -1;
+
+  for (let step = 0; step < total; step++) {
+    let bestPos = -1;
+    let bestScore = Infinity;
+
+    // Prefer a slice different from the previous pocket with lowest progress ratio
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const done = emitted[i]!;
+      if (done >= item.count) continue;
+      const ratio = (done + 0.5) / item.count;
+      const samePenalty = item.idx === prevIdx ? 10 : 0;
+      const score = ratio + samePenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPos = i;
+      }
+    }
+
+    if (bestPos === -1) break;
+    const chosen = items[bestPos]!;
+    emitted[bestPos] = (emitted[bestPos] ?? 0) + 1;
+    sequence.push(chosen.idx);
+    prevIdx = chosen.idx;
+  }
+
+  return sequence;
+}
+
+/**
+ * Expands a True Roulette wheel's logical options (typically Red, Black, Green)
+ * into authentically staggered physical roulette pockets around 360 degrees while
+ * preserving exact mathematical probability for every logical option.
+ *
+ * - European (`18 / 18 / 1`): 37 staggered pockets (Green at 0, strictly alternating R/B).
+ * - American (`18 / 18 / 2`): 38 staggered pockets (Greens opposite at 0 & 19, alternating R/B).
+ * - Custom / fractional weights: proportionally scaled pockets with exact weight conservation.
+ */
+export function expandRouletteSlices(
+  logicalSlices: readonly ResolvedSlice[],
+  style: RouletteStyle,
+): ResolvedSlice[] {
+  const active = logicalSlices.filter(
+    (s) => s.status === 'active' && s.effectiveWeight > 0,
+  );
+  if (active.length <= 1) {
+    return [...logicalSlices];
+  }
+
+  const totalLogicalWeight = active.reduce((sum, s) => sum + s.effectiveWeight, 0);
+  if (totalLogicalWeight <= 0) return [...logicalSlices];
+
+  // Use exact integer counts when weights are small positive integers (e.g. 18/18/1 or 18/18/2)
+  const allSmallIntegers =
+    active.every(
+      (s) =>
+        Number.isInteger(s.effectiveWeight) &&
+        s.effectiveWeight >= 1 &&
+        s.effectiveWeight <= 48,
+    ) && totalLogicalWeight <= 48;
+
+  let counts: number[];
+  if (allSmallIntegers) {
+    counts = active.map((s) => Math.round(s.effectiveWeight));
+  } else {
+    // Hamilton largest-remainder proportional allocation to standard roulette pocket count
+    const targetPockets = Math.max(
+      active.length,
+      style === 'american' ? 38 : 37,
+    );
+    const raw = active.map((s) => (s.effectiveWeight / totalLogicalWeight) * targetPockets);
+    counts = raw.map((r) => Math.max(1, Math.floor(r)));
+    let currentSum = counts.reduce((a, b) => a + b, 0);
+
+    if (currentSum < targetPockets) {
+      const remainders = raw
+        .map((r, i) => ({ i, rem: r - Math.floor(r) }))
+        .sort((a, b) => b.rem - a.rem);
+      let cursor = 0;
+      while (currentSum < targetPockets && remainders.length > 0) {
+        const idx = remainders[cursor % remainders.length]!.i;
+        counts[idx] = (counts[idx] ?? 1) + 1;
+        currentSum += 1;
+        cursor += 1;
+      }
+    } else if (currentSum > targetPockets) {
+      const byCountDesc = counts
+        .map((c, i) => ({ i, c }))
+        .sort((a, b) => b.c - a.c);
+      for (const entry of byCountDesc) {
+        while (currentSum > targetPockets && (counts[entry.i] ?? 1) > 1) {
+          counts[entry.i] = (counts[entry.i] ?? 1) - 1;
+          currentSum -= 1;
+        }
+      }
+    }
+  }
+
+  const totalPockets = counts.reduce((a, b) => a + b, 0);
+  let pocketOrder: number[];
+
+  // Classic 3-option staggered roulette layout: minority zero/green pocket(s) evenly spaced,
+  // two main color groups alternating cleanly between them
+  if (active.length === 3) {
+    let minCount = Infinity;
+    let zeroIdx = 2;
+    for (let i = 0; i < 3; i++) {
+      const c = counts[i] ?? 1;
+      const isZeroNamed = /green|zero|\b00?\b/i.test(active[i]!.option.label);
+      if (c < minCount || (c === minCount && isZeroNamed)) {
+        minCount = c;
+        zeroIdx = i;
+      }
+    }
+
+    const zeroCount = counts[zeroIdx] ?? 1;
+    if (zeroCount >= 1 && zeroCount <= Math.floor(totalPockets / 4)) {
+      const mainIndices = [0, 1, 2].filter((i) => i !== zeroIdx);
+      const aIdx = mainIndices[0]!;
+      const bIdx = mainIndices[1]!;
+      const mainSeq = interleaveCounts([
+        { idx: aIdx, count: counts[aIdx] ?? 1 },
+        { idx: bIdx, count: counts[bIdx] ?? 1 },
+      ]);
+
+      pocketOrder = [];
+      let cursor = 0;
+      for (let seg = 0; seg < zeroCount; seg++) {
+        pocketOrder.push(zeroIdx);
+        const remainingMain = mainSeq.length - cursor;
+        const remainingSegs = zeroCount - seg;
+        const segLen = Math.round(remainingMain / remainingSegs);
+        for (let k = 0; k < segLen && cursor < mainSeq.length; k++) {
+          pocketOrder.push(mainSeq[cursor++]!);
+        }
+      }
+      while (cursor < mainSeq.length) {
+        pocketOrder.push(mainSeq[cursor++]!);
+      }
+    } else {
+      pocketOrder = interleaveCounts(counts.map((count, idx) => ({ idx, count })));
+    }
+  } else {
+    pocketOrder = interleaveCounts(counts.map((count, idx) => ({ idx, count })));
+  }
+
+  // Exact weight conservation: each pocket of logical slice i gets effectiveWeight / counts[i]
+  const pocketWeights = pocketOrder.map((activeIdx) => {
+    const logical = active[activeIdx]!;
+    const count = counts[activeIdx] ?? 1;
+    return logical.effectiveWeight / count;
+  });
+  const totalExpandedWeight = pocketWeights.reduce((sum, w) => sum + w, 0);
+  const TAU = Math.PI * 2;
+  let running = 0;
+
+  return pocketOrder.map((activeIdx, pocketIndex) => {
+    const logical = active[activeIdx]!;
+    const pw = pocketWeights[pocketIndex]!;
+    const startAngle = (running / totalExpandedWeight) * TAU;
+    running += pw;
+    const endAngle = (running / totalExpandedWeight) * TAU;
+    const prob = pw / totalExpandedWeight;
+
+    return {
+      ...logical,
+      pocketKey: `${logical.option.id}::p${pocketIndex}`,
+      effectiveWeight: pw,
+      probability: prob,
+      percentage: prob * 100,
+      logicalProbability: logical.probability,
+      logicalPercentage: logical.percentage,
+      startAngle,
+      endAngle,
+    };
+  });
+}
+
+/**
+ * Returns the visual/physical slices to render and spin for a wheel:
+ * expands True Roulette wheels into staggered pockets while leaving standard wheels intact.
+ */
+export function resolveDisplaySlices(
+  wheelId: string,
+  wheels: Record<string, Wheel>,
+  ancestors: ReadonlySet<string> = new Set(),
+): ResolvedSlice[] {
+  const logical = resolveWheelSlices(wheelId, wheels, ancestors);
+  const wheel = wheels[wheelId];
+  if (!wheel?.rouletteStyle) return logical;
+  return expandRouletteSlices(logical, wheel.rouletteStyle);
 }
 
 export function formatPercentage(pct: number): string {

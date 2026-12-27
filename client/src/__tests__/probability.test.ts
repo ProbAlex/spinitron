@@ -4,10 +4,12 @@ import {
   computeLeafOdds,
   computeWheelAutoLeafCount,
   cryptoShuffle,
+  expandRouletteSlices,
   getSliceAtPointer,
   MAX_LEAF_ODDS,
   MAX_MANUAL_WEIGHT,
   pickWeightedSlice,
+  resolveDisplaySlices,
   resolveWheelSlices,
   wouldCreateCycle,
 } from '../core/probability';
@@ -263,5 +265,152 @@ describe('Recursive probability & sub-wheel auto-normalization', () => {
     const slices = resolveWheelSlices('sub', { sub });
     expect(slices[0]!.status).toBe('disabled');
     expect(slices[1]!.effectiveWeight).toBe(MAX_MANUAL_WEIGHT);
+  });
+});
+
+describe('True Roulette staggered pocket expansion', () => {
+  const makeRouletteWheel = (
+    style: 'european' | 'american',
+    weights: { red: number; black: number; green: number; greenEnabled?: boolean },
+  ): Wheel => {
+    const now = new Date().toISOString();
+    return {
+      id: 'wheel-roulette',
+      title: 'Roulette',
+      rouletteStyle: style,
+      autoNormalize: false,
+      spinDurationSec: 5.2,
+      removeWinnerAfterSpin: false,
+      options: [
+        {
+          id: 'opt-red',
+          label: 'Red',
+          kind: 'item',
+          enabled: true,
+          weightMode: 'manual',
+          manualWeight: weights.red,
+          color: '#c61e32',
+        },
+        {
+          id: 'opt-black',
+          label: 'Black',
+          kind: 'item',
+          enabled: true,
+          weightMode: 'manual',
+          manualWeight: weights.black,
+          color: '#181418',
+        },
+        {
+          id: 'opt-green',
+          label: 'Green',
+          kind: 'item',
+          enabled: weights.greenEnabled ?? true,
+          weightMode: 'manual',
+          manualWeight: weights.green,
+          color: '#15804f',
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
+  it('expands European single-zero (18/18/1) into 37 strictly staggered pockets with exact odds', () => {
+    const wheel = makeRouletteWheel('european', { red: 18, black: 18, green: 1 });
+    const pockets = resolveDisplaySlices(wheel.id, { [wheel.id]: wheel });
+
+    expect(pockets).toHaveLength(37);
+    expect(pockets[0]!.option.id).toBe('opt-green');
+
+    // No two adjacent pockets share the same option (including wrap-around index 36 -> 0)
+    for (let i = 0; i < pockets.length; i++) {
+      const curr = pockets[i]!;
+      const next = pockets[(i + 1) % pockets.length]!;
+      expect(curr.option.id).not.toBe(next.option.id);
+    }
+
+    // All pocket keys are unique
+    expect(new Set(pockets.map((p) => p.pocketKey)).size).toBe(37);
+
+    // Full circle coverage & equal 1/37 arc span per pocket
+    expect(pockets[0]!.startAngle).toBeCloseTo(0, 10);
+    expect(pockets[pockets.length - 1]!.endAngle).toBeCloseTo(Math.PI * 2, 10);
+    for (const p of pockets) {
+      expect(p.endAngle - p.startAngle).toBeCloseTo((Math.PI * 2) / 37, 10);
+    }
+
+    // Exact weight & probability conservation per logical option
+    const redPockets = pockets.filter((p) => p.option.id === 'opt-red');
+    const blackPockets = pockets.filter((p) => p.option.id === 'opt-black');
+    const greenPockets = pockets.filter((p) => p.option.id === 'opt-green');
+    expect(redPockets).toHaveLength(18);
+    expect(blackPockets).toHaveLength(18);
+    expect(greenPockets).toHaveLength(1);
+
+    expect(redPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(18 / 37, 10);
+    expect(blackPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(18 / 37, 10);
+    expect(greenPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(1 / 37, 10);
+    expect(redPockets[0]!.logicalPercentage).toBeCloseTo((18 / 37) * 100, 10);
+    expect(greenPockets[0]!.logicalPercentage).toBeCloseTo((1 / 37) * 100, 10);
+  });
+
+  it('expands American double-zero (18/18/2) into 38 pockets with Greens opposite at 0 and 19', () => {
+    const wheel = makeRouletteWheel('american', { red: 18, black: 18, green: 2 });
+    const pockets = resolveDisplaySlices(wheel.id, { [wheel.id]: wheel });
+
+    expect(pockets).toHaveLength(38);
+    expect(pockets[0]!.option.id).toBe('opt-green');
+    expect(pockets[19]!.option.id).toBe('opt-green');
+
+    // Every pair of adjacent pockets around the circle alternates cleanly
+    for (let i = 0; i < pockets.length; i++) {
+      const curr = pockets[i]!;
+      const next = pockets[(i + 1) % pockets.length]!;
+      expect(curr.option.id).not.toBe(next.option.id);
+    }
+
+    const redProb = pockets
+      .filter((p) => p.option.id === 'opt-red')
+      .reduce((s, p) => s + p.probability, 0);
+    const blackProb = pockets
+      .filter((p) => p.option.id === 'opt-black')
+      .reduce((s, p) => s + p.probability, 0);
+    const greenProb = pockets
+      .filter((p) => p.option.id === 'opt-green')
+      .reduce((s, p) => s + p.probability, 0);
+
+    expect(redProb).toBeCloseTo(18 / 38, 10);
+    expect(blackProb).toBeCloseTo(18 / 38, 10);
+    expect(greenProb).toBeCloseTo(2 / 38, 10);
+  });
+
+  it('conserves exact custom fractional weights and handles disabled Green cleanly', () => {
+    const customWheel = makeRouletteWheel('european', { red: 10.5, black: 19.5, green: 2.5 });
+    const logical = resolveWheelSlices(customWheel.id, { [customWheel.id]: customWheel });
+    const expanded = expandRouletteSlices(logical, 'european');
+
+    for (const l of logical) {
+      const sumProb = expanded
+        .filter((p) => p.option.id === l.option.id)
+        .reduce((s, p) => s + p.probability, 0);
+      expect(sumProb).toBeCloseTo(l.probability, 10);
+    }
+
+    // Disabled Green -> 36 alternating Red/Black pockets
+    const noGreen = makeRouletteWheel('european', {
+      red: 18,
+      black: 18,
+      green: 1,
+      greenEnabled: false,
+    });
+    const activePockets = resolveDisplaySlices(noGreen.id, { [noGreen.id]: noGreen }).filter(
+      (s) => s.status === 'active',
+    );
+    expect(activePockets).toHaveLength(36);
+    for (let i = 0; i < activePockets.length; i++) {
+      expect(activePockets[i]!.option.id).not.toBe(
+        activePockets[(i + 1) % activePockets.length]!.option.id,
+      );
+    }
   });
 });

@@ -99,7 +99,7 @@ function buildCacheKey(
   const sliceSig = activeSlices
     .map(
       (s) =>
-        `${s.option.id}|${s.option.label}|${s.option.kind}|${s.option.color ?? ''}|${s.startAngle.toFixed(4)}|${s.endAngle.toFixed(4)}`,
+        `${s.pocketKey ?? s.option.id}|${s.option.label}|${s.option.kind}|${s.option.color ?? ''}|${s.startAngle.toFixed(4)}|${s.endAngle.toFixed(4)}`,
     )
     .join(';');
   return `${Math.round(size)}:${dpr.toFixed(2)}:${skin}:${themeId}:${paletteId}:${accent}:${sliceSig}`;
@@ -511,7 +511,9 @@ export class WheelCanvasRenderer {
     // 2b. Optional subtle highlight shimmer on the winning slice when settled (fades out cleanly)
     const highlightFade = params.highlightFade ?? 1;
     if (params.highlightedSliceId && highlightFade > 0.001 && activeSlices.length > 0) {
-      const winSlice = activeSlices.find((s) => s.option.id === params.highlightedSliceId);
+      const winSlice = activeSlices.find(
+        (s) => (s.pocketKey ?? s.option.id) === params.highlightedSliceId,
+      );
       if (winSlice) {
         const basePulse = params.reducedMotion
           ? 0.24

@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { SlicePaletteId, ThemeId, Wheel } from '../../core/types';
-import { resolveWheelSlices } from '../../core/probability';
+import { resolveDisplaySlices } from '../../core/probability';
 import { resolveSliceColor } from '../../core/themes';
 
 export interface MiniWheelThumbProps {
@@ -39,7 +39,7 @@ export const MiniWheelThumb = memo(function MiniWheelThumb({
   const paletteId = wheel?.paletteId ?? defaultPalette;
 
   const activeSlices = useMemo(() => {
-    const resolved = resolveWheelSlices(wheelId, wheels);
+    const resolved = resolveDisplaySlices(wheelId, wheels);
     return resolved.filter((s) => s.status === 'active' && s.endAngle > s.startAngle);
   }, [wheelId, wheels]);
 
@@ -97,11 +97,11 @@ export const MiniWheelThumb = memo(function MiniWheelThumb({
             const end = slice.endAngle - Math.PI / 2;
             return (
               <path
-                key={slice.option.id}
+                key={slice.pocketKey ?? slice.option.id}
                 d={describeArcWedge(cx, cy, r, start, end)}
                 fill={fill}
                 stroke="var(--bg-base)"
-                strokeWidth="0.9"
+                strokeWidth={activeSlices.length > 20 ? '0.45' : '0.9'}
               />
             );
           })}
