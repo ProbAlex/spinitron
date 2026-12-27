@@ -1,0 +1,480 @@
+import type {
+  LeafOddsEntry,
+  ResolvedSlice,
+  SliceStatus,
+  Wheel,
+  WheelOption,
+} from './types';
+
+export const MAX_MANUAL_WEIGHT = 10000;
+export const MAX_LEAF_ODDS = 5000;
+
+export interface AutoCountResult {
+  count: number;
+  hasCycle: boolean;
+  hasBrokenLink: boolean;
+}
+
+/**
+ * Cryptographically strong uniform double in [0, 1) with full 53-bit precision.
+ */
+export function cryptoRandomUnit(): number {
+  const buf = new Uint32Array(2);
+  crypto.getRandomValues(buf);
+  const hi = (buf[0] ?? 0) >>> 5; // 27 bits
+  const lo = (buf[1] ?? 0) >>> 6; // 26 bits
+  return (hi * 67108864 + lo) / 9007199254740992; // 2^53
+}
+
+/**
+ * Unbiased cryptographic integer in [0, maxExclusive).
+ */
+export function cryptoRandomInt(maxExclusive: number): number {
+  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
+    throw new RangeError('maxExclusive must be a positive integer');
+  }
+  if (maxExclusive === 1) return 0;
+
+  const range = 0x100000000; // 2^32
+  const limit = range - (range % maxExclusive);
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(buf);
+    val = buf[0] ?? 0;
+  } while (val >= limit);
+  return val % maxExclusive;
+}
+
+/**
+ * Unbiased cryptographic Fisher-Yates shuffle returning a new array.
+ */
+export function cryptoShuffle<T>(items: readonly T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = cryptoRandomInt(i + 1);
+    const tmp = out[i]!;
+    out[i] = out[j]!;
+    out[j] = tmp;
+  }
+  return out;
+}
+
+/**
+ * Checks whether linking `sourceWheelId -> candidateTargetWheelId` would create
+ * a direct or indirect cycle in the wheel graph.
+ */
+export function wouldCreateCycle(
+  sourceWheelId: string,
+  candidateTargetWheelId: string,
+  wheels: Record<string, Wheel>,
+): boolean {
+  if (sourceWheelId === candidateTargetWheelId) return true;
+  const visited = new Set<string>();
+  const stack: string[] = [candidateTargetWheelId];
+
+  while (stack.length > 0) {
+    const currentId = stack.pop()!;
+    if (currentId === sourceWheelId) return true;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const wheel = wheels[currentId];
+    if (!wheel) continue;
+    for (const opt of wheel.options) {
+      if (opt.kind === 'wheel' && opt.linkedWheelId) {
+        if (opt.linkedWheelId === sourceWheelId) return true;
+        if (!visited.has(opt.linkedWheelId)) {
+          stack.push(opt.linkedWheelId);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Recursively computes the effective auto-normalized item count for an option.
+ * - Disabled option => 0
+ * - Normal leaf item => 1
+ * - Linked sub-wheel => sum of recursive enabled leaf counts inside target wheel
+ *   (cycle-safe via ancestor set tracking).
+ */
+export function computeOptionAutoCount(
+  option: WheelOption,
+  wheels: Record<string, Wheel>,
+  ancestors: ReadonlySet<string>,
+  memo?: Map<string, AutoCountResult>,
+): AutoCountResult {
+  if (!option.enabled) {
+    return { count: 0, hasCycle: false, hasBrokenLink: false };
+  }
+  if (option.kind === 'item') {
+    return { count: 1, hasCycle: false, hasBrokenLink: false };
+  }
+
+  const targetId = option.linkedWheelId;
+  if (!targetId || !wheels[targetId]) {
+    return { count: 0, hasCycle: false, hasBrokenLink: true };
+  }
+  if (ancestors.has(targetId)) {
+    return { count: 0, hasCycle: true, hasBrokenLink: false };
+  }
+
+  return computeWheelAutoLeafCount(targetId, wheels, ancestors, memo);
+}
+
+/**
+ * Recursively computes the total enabled leaf item count reachable from a wheel.
+ * Uses cycle-safe memoization so diamond DAGs run in O(V + E) instead of O(2^N).
+ */
+export function computeWheelAutoLeafCount(
+  wheelId: string,
+  wheels: Record<string, Wheel>,
+  ancestors: ReadonlySet<string> = new Set(),
+  memo: Map<string, AutoCountResult> = new Map(),
+): AutoCountResult {
+  if (ancestors.has(wheelId)) {
+    return { count: 0, hasCycle: true, hasBrokenLink: false };
+  }
+  const cached = memo.get(wheelId);
+  if (cached) {
+    return cached;
+  }
+  const wheel = wheels[wheelId];
+  if (!wheel) {
+    return { count: 0, hasCycle: false, hasBrokenLink: true };
+  }
+
+  const nextAncestors = new Set(ancestors);
+  nextAncestors.add(wheelId);
+
+  let total = 0;
+  let hasCycle = false;
+  let hasBrokenLink = false;
+
+  for (const option of wheel.options) {
+    if (
+      !wheel.autoNormalize &&
+      option.weightMode === 'manual' &&
+      sanitizeManualWeight(option.manualWeight) <= 0
+    ) {
+      continue;
+    }
+    const res = computeOptionAutoCount(option, wheels, nextAncestors, memo);
+    total += res.count;
+    if (res.hasCycle) hasCycle = true;
+    if (res.hasBrokenLink) hasBrokenLink = true;
+  }
+
+  const result: AutoCountResult = { count: total, hasCycle, hasBrokenLink };
+  // Only cache cycle-free subtrees (which are guaranteed independent of ancestors)
+  if (!result.hasCycle) {
+    memo.set(wheelId, result);
+  }
+  return result;
+}
+
+function sanitizeManualWeight(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(raw, MAX_MANUAL_WEIGHT);
+}
+
+/**
+ * Resolves every option on a wheel into weighted slices with exact probabilities,
+ * percentages, and radian intervals [startAngle, endAngle] matching 0..2*PI.
+ */
+export function resolveWheelSlices(
+  wheelId: string,
+  wheels: Record<string, Wheel>,
+  ancestors: ReadonlySet<string> = new Set(),
+): ResolvedSlice[] {
+  const wheel = wheels[wheelId];
+  if (!wheel) return [];
+
+  const currentAncestors = new Set(ancestors);
+  currentAncestors.add(wheelId);
+  const memo = new Map<string, AutoCountResult>();
+
+  const preliminary = wheel.options.map((option) => {
+    const linkedWheel =
+      option.kind === 'wheel' && option.linkedWheelId
+        ? wheels[option.linkedWheelId]
+        : undefined;
+
+    if (!option.enabled) {
+      return {
+        option,
+        effectiveWeight: 0,
+        autoWeight: 0,
+        leafCount: 0,
+        status: 'disabled' as SliceStatus,
+        linkedWheelTitle: linkedWheel?.title,
+      };
+    }
+
+    if (option.kind === 'wheel') {
+      if (!option.linkedWheelId || !linkedWheel) {
+        return {
+          option,
+          effectiveWeight: 0,
+          autoWeight: 0,
+          leafCount: 0,
+          status: 'missing-subwheel' as SliceStatus,
+          linkedWheelTitle: undefined,
+        };
+      }
+      if (currentAncestors.has(option.linkedWheelId)) {
+        return {
+          option,
+          effectiveWeight: 0,
+          autoWeight: 0,
+          leafCount: 0,
+          status: 'cycle' as SliceStatus,
+          linkedWheelTitle: linkedWheel.title,
+        };
+      }
+
+      const subResult = computeWheelAutoLeafCount(
+        option.linkedWheelId,
+        wheels,
+        currentAncestors,
+        memo,
+      );
+
+      if (subResult.hasCycle && subResult.count === 0) {
+        return {
+          option,
+          effectiveWeight: 0,
+          autoWeight: 0,
+          leafCount: 0,
+          status: 'cycle' as SliceStatus,
+          linkedWheelTitle: linkedWheel.title,
+        };
+      }
+
+      if (subResult.count <= 0) {
+        return {
+          option,
+          effectiveWeight: 0,
+          autoWeight: 0,
+          leafCount: 0,
+          status: 'empty-subwheel' as SliceStatus,
+          linkedWheelTitle: linkedWheel.title,
+        };
+      }
+
+      const effectiveWeight =
+        !wheel.autoNormalize && option.weightMode === 'manual'
+          ? sanitizeManualWeight(option.manualWeight)
+          : subResult.count;
+
+      return {
+        option,
+        effectiveWeight,
+        autoWeight: subResult.count,
+        leafCount: subResult.count,
+        status: effectiveWeight > 0 ? ('active' as SliceStatus) : ('disabled' as SliceStatus),
+        linkedWheelTitle: linkedWheel.title,
+      };
+    }
+
+    // Normal leaf option: weighted as 1 in auto-normalize mode
+    const effectiveWeight =
+      !wheel.autoNormalize && option.weightMode === 'manual'
+        ? sanitizeManualWeight(option.manualWeight)
+        : 1;
+
+    return {
+      option,
+      effectiveWeight,
+      autoWeight: 1,
+      leafCount: 1,
+      status: effectiveWeight > 0 ? ('active' as SliceStatus) : ('disabled' as SliceStatus),
+      linkedWheelTitle: undefined,
+    };
+  });
+
+  const totalWeight = preliminary.reduce(
+    (sum, entry) => sum + (entry.status === 'active' ? entry.effectiveWeight : 0),
+    0,
+  );
+
+  const TAU = Math.PI * 2;
+  let runningWeight = 0;
+
+  return preliminary.map((entry) => {
+    if (entry.status !== 'active' || totalWeight <= 0) {
+      return {
+        ...entry,
+        probability: 0,
+        percentage: 0,
+        startAngle: 0,
+        endAngle: 0,
+      };
+    }
+
+    const startAngle = (runningWeight / totalWeight) * TAU;
+    runningWeight += entry.effectiveWeight;
+    const endAngle = (runningWeight / totalWeight) * TAU;
+    const probability = entry.effectiveWeight / totalWeight;
+
+    return {
+      ...entry,
+      probability,
+      percentage: probability * 100,
+      startAngle,
+      endAngle,
+    };
+  });
+}
+
+/**
+ * Picks a winning active slice using CSPRNG over cumulative effective weights.
+ */
+export function pickWeightedSlice(
+  slices: readonly ResolvedSlice[],
+  randomUnit: () => number = cryptoRandomUnit,
+): ResolvedSlice | null {
+  const active = slices.filter((s) => s.status === 'active' && s.effectiveWeight > 0);
+  if (active.length === 0) return null;
+
+  const totalWeight = active.reduce((sum, s) => sum + s.effectiveWeight, 0);
+  if (totalWeight <= 0) return null;
+
+  const target = randomUnit() * totalWeight;
+  let acc = 0;
+  for (const slice of active) {
+    acc += slice.effectiveWeight;
+    if (target < acc) {
+      return slice;
+    }
+  }
+  return active[active.length - 1] ?? null;
+}
+
+/**
+ * Given a wheel rotation angle (radians, clockwise from 0) and a pointer angle
+ * (default: -PI/2 = 12 o'clock top), finds the slice currently under the pointer.
+ */
+export function getSliceAtPointer(
+  slices: readonly ResolvedSlice[],
+  wheelRotationRad: number,
+  pointerAngleRad = -Math.PI / 2,
+): ResolvedSlice | null {
+  const active = slices.filter((s) => s.status === 'active' && s.endAngle > s.startAngle);
+  if (active.length === 0) return null;
+
+  const TAU = Math.PI * 2;
+  // Angle in wheel-local coordinates corresponding to the fixed pointer
+  let localAngle = (pointerAngleRad - wheelRotationRad) % TAU;
+  if (localAngle < 0) localAngle += TAU;
+
+  for (const slice of active) {
+    if (localAngle >= slice.startAngle && localAngle < slice.endAngle) {
+      return slice;
+    }
+  }
+  return active[active.length - 1] ?? null;
+}
+
+/**
+ * Computes exact end-to-end compound probability for every reachable leaf option
+ * starting from `rootWheelId`, traversing all active linked sub-wheels.
+ */
+export function computeLeafOdds(
+  rootWheelId: string,
+  wheels: Record<string, Wheel>,
+): LeafOddsEntry[] {
+  const results: LeafOddsEntry[] = [];
+
+  function traverse(
+    wheelId: string,
+    branchProb: number,
+    pathLabels: string[],
+    pathWheelIds: string[],
+    stepKeys: string[],
+    ancestors: Set<string>,
+  ) {
+    if (results.length >= MAX_LEAF_ODDS) return;
+    if (ancestors.has(wheelId) || branchProb <= 0) return;
+    const wheel = wheels[wheelId];
+    if (!wheel) return;
+
+    const slices = resolveWheelSlices(wheelId, wheels, ancestors);
+    const nextAncestors = new Set(ancestors);
+    nextAncestors.add(wheelId);
+
+    for (const slice of slices) {
+      if (results.length >= MAX_LEAF_ODDS) return;
+      if (slice.status !== 'active' || slice.probability <= 0) continue;
+      const nextProb = branchProb * slice.probability;
+      const nextStepKeys = [...stepKeys, `${wheelId}:${slice.option.id}`];
+
+      if (slice.option.kind === 'wheel' && slice.option.linkedWheelId) {
+        if (nextAncestors.has(slice.option.linkedWheelId)) continue;
+        traverse(
+          slice.option.linkedWheelId,
+          nextProb,
+          [...pathLabels, slice.option.label],
+          [...pathWheelIds, slice.option.linkedWheelId],
+          nextStepKeys,
+          nextAncestors,
+        );
+      } else {
+        const fullPath = [...pathLabels, slice.option.label];
+        results.push({
+          key: nextStepKeys.join('/'),
+          optionId: slice.option.id,
+          label: slice.option.label,
+          path: fullPath,
+          wheelIds: [...pathWheelIds],
+          probability: nextProb,
+          percentage: nextProb * 100,
+        });
+      }
+    }
+  }
+
+  const root = wheels[rootWheelId];
+  if (!root) return [];
+  traverse(rootWheelId, 1, [root.title], [rootWheelId], [], new Set());
+
+  return results.sort((a, b) => b.probability - a.probability);
+}
+
+/**
+ * Collects a wheel and all transitively linked sub-wheels into a self-contained subset
+ * (used for exporting single wheels with links or generating public Share Links).
+ */
+export function collectReachableWheelIds(
+  rootWheelId: string,
+  wheels: Record<string, Wheel>,
+): string[] {
+  const ordered: string[] = [];
+  const visited = new Set<string>();
+
+  function dfs(id: string) {
+    if (visited.has(id)) return;
+    const w = wheels[id];
+    if (!w) return;
+    visited.add(id);
+    ordered.push(id);
+    for (const opt of w.options) {
+      if (opt.kind === 'wheel' && opt.linkedWheelId && wheels[opt.linkedWheelId]) {
+        dfs(opt.linkedWheelId);
+      }
+    }
+  }
+
+  dfs(rootWheelId);
+  return ordered;
+}
+
+export function formatPercentage(pct: number): string {
+  if (pct <= 0) return '0%';
+  if (pct >= 99.95) return '100%';
+  if (pct < 0.1) return '<0.1%';
+  if (pct >= 10) return `${pct.toFixed(1).replace(/\.0$/, '')}%`;
+  return `${pct.toFixed(1)}%`;
+}

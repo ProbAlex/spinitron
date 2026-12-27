@@ -1,0 +1,68 @@
+services:
+  spinitron-db:
+    image: postgres:17-alpine
+    container_name: spinitron-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-spinitron}
+      POSTGRES_USER: ${POSTGRES_USER:-spinitron}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - ${SPINITRON_DB_HOST_DIR:-/srv/media/spinitron/postgres}:/var/lib/postgresql/data:Z
+    networks:
+      - spinitron_internal
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spinitron} -d ${POSTGRES_DB:-spinitron}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  spinitron:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: spinitron
+    restart: unless-stopped
+    depends_on:
+      spinitron-db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PGHOST: spinitron-db
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:-spinitron}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      PGDATABASE: ${POSTGRES_DB:-spinitron}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:8777:3000"
+    networks:
+      - spinitron_internal
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    pids_limit: 128
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  spinitron_internal:
+    driver: bridge

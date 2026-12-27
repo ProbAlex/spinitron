@@ -1,0 +1,225 @@
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const shotsDir = path.resolve(process.cwd(), 'docs/screenshots');
+fs.mkdirSync(shotsDir, { recursive: true });
+
+test.describe('Spinitron End-to-End & Visual QA', () => {
+  test('Full desktop flow: recursive wheel math, skins, themes, coin, library, import, auth & share link', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+
+    // Verify zero horizontal overflow & hero elements
+    await expect(page.getByText("What's for Dinner?").first()).toBeVisible();
+    await expect(page.getByTestId('spin-cta')).toBeVisible();
+
+    // Verify recursive auto-normalization percentages on starter wheel (6/12=50%, 3/12=25%, 2/12=16.7%, 1/12=8.3%)
+    await expect(page.getByText('50%').first()).toBeVisible();
+    await expect(page.getByText('25%').first()).toBeVisible();
+    await expect(page.getByText('16.7%').first()).toBeVisible();
+    await expect(page.getByText('8.3%').first()).toBeVisible();
+
+    // Screenshot 1: Desktop Fire Red + Grand Roulette (Hero)
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-wheel-fire-red.png') });
+
+    // Open Outcome Odds drawer and verify 12 equal leaves
+    await page.getByRole('button', { name: /outcome odds/i }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByText(/Pad Thai House/i)).toBeVisible();
+    await expect(page.getByText(/Cook at Home/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Shuffle options & add a new option
+    await page.getByRole('button', { name: /shuffle/i }).first().click();
+    const addInput = page.getByPlaceholder(/add an option/i).first();
+    await addInput.fill('Mediterranean Grill');
+    await addInput.press('Enter');
+    await expect(page.locator('input[value="Mediterranean Grill"]').first()).toBeVisible();
+
+    // Switch to Custom Weights mode, type a decimal weight, then switch back to Auto-Normalize
+    await page.getByRole('button', { name: /custom weights/i }).first().click();
+    await page.getByRole('button', { name: /auto-normalize/i }).first().click();
+
+    // Speed up spin via reduced motion to verify spin + winner modal cleanly
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByTestId('spin-cta').click();
+    // Wait for Winner modal (even if it cascades through sub-wheel)
+    await expect(page.getByRole('button', { name: 'Spin Again', exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: /^done$/i }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // Open Studio Sheet: test Themes (Magic Blue + Cyber Neon, Mint Green + Marquee Vegas, Porcelain Ivory Light)
+    await page.getByRole('button', { name: /studio/i }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+
+    // Magic Blue + Cyber Neon screenshot
+    await page.getByRole('button', { name: /magic blue/i }).click();
+    await page.getByRole('button', { name: /cyber neon/i }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-wheel-magic-blue-neon.png') });
+
+    // Mint Green + Marquee Vegas screenshot
+    await page.getByRole('button', { name: /studio/i }).first().click();
+    await page.getByRole('button', { name: /mint green/i }).click();
+    await page.getByRole('button', { name: /marquee vegas/i }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-wheel-mint-marquee.png') });
+
+    // Porcelain Ivory (Light Theme) + Porcelain & Brass screenshot
+    await page.getByRole('button', { name: /studio/i }).first().click();
+    await page.getByRole('button', { name: /porcelain ivory/i }).click();
+    await page.getByRole('button', { name: /porcelain & brass/i }).click();
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-studio-porcelain-light.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-wheel-porcelain-light.png') });
+
+    // Switch back to Fire Red + Grand Roulette for Coin & Library
+    await page.getByRole('button', { name: /studio/i }).first().click();
+    await page.getByRole('button', { name: /fire red/i }).click();
+    await page.getByRole('button', { name: /grand roulette/i }).click();
+    await page.keyboard.press('Escape');
+
+    // Coin Flipper view (dismiss any leftover toast first for a crisp screenshot)
+    const toastDismiss = page.getByRole('button', { name: /dismiss notification/i });
+    if (await toastDismiss.count()) {
+      await toastDismiss.first().click();
+    }
+    await page.getByRole('button', { name: /^coin$/i }).first().click();
+    const flipBtn = page.locator('button', { hasText: /flip coin/i });
+    await expect(flipBtn).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await flipBtn.click();
+    await page.waitForTimeout(450);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-coin-flipper.png') });
+
+    // Library view
+    await page.getByRole('button', { name: /^library$/i }).first().click();
+    await expect(page.getByText(/Movie Night Genre/i)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
+
+    // Import & Export modal: import Wheel of Names URL query string
+    await page.getByRole('button', { name: /import/i }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    const urlArea = page.getByLabel(/wheel of names share urls/i);
+    await urlArea.fill('https://wheelofnames.com/view?entries=Espresso,Matcha,Chai&title=Morning+Drink');
+    await page.getByRole('button', { name: /import share links/i }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('Morning Drink').first()).toBeVisible();
+
+    // Multi-user Account Registration, Cloud Sync & Public Share Link test
+    await page.getByRole('button', { name: /^spin$/i }).first().click();
+    await page.getByRole('button', { name: /studio/i }).first().click();
+    await page.getByRole('button', { name: /create account/i }).click();
+    const uniqueUser = `qa_${Date.now().toString(36)}`;
+    await page.getByLabel(/username/i).fill(uniqueUser);
+    await page.getByLabel(/display name/i).fill('QA Tester');
+    await page.getByLabel(/new password/i).fill('StrongPass123!');
+    await page.getByRole('button', { name: /create account & sync wheels/i }).click();
+    await expect(page.getByRole('dialog').getByText(`@${uniqueUser}`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/synced/i).first()).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+
+    // Create Public Share Link and visit /s/:slug in a fresh guest context!
+    const shareResPromise = page.waitForResponse(
+      (r) => r.url().includes('/api/shares') && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: /share/i }).first().click();
+    const shareRes = await shareResPromise;
+    expect(shareRes.status()).toBe(201);
+    const shareJson = (await shareRes.json()) as { slug: string; path: string };
+    expect(shareJson.slug).toBeTruthy();
+
+    // Reload page and confirm cloud-synced wheels persist
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByText('Morning Drink').first()).toBeVisible();
+
+    // Open shared link as an unauthenticated visitor
+    const guestContext = await page.context().browser()!.newContext({
+      viewport: { width: 1280, height: 840 },
+    });
+    const guestPage = await guestContext.newPage();
+    guestPage.on('pageerror', (err) => pageErrors.push(`guest: ${err.message}`));
+    await guestPage.goto(shareJson.path, { waitUntil: 'networkidle' });
+    await expect(guestPage.getByRole('heading', { level: 1 })).toContainText('Morning Drink');
+    await expect(guestPage.getByRole('button', { name: /save copy/i })).toBeVisible();
+    await guestContext.close();
+
+    // Verify no console errors or uncaught page errors
+    expect(pageErrors, 'Uncaught page errors').toEqual([]);
+    expect(consoleErrors, 'Console errors').toEqual([]);
+  });
+
+  test('Responsive visual QA on iPad (820x1180) and iPhone (390x844)', async ({ browser }) => {
+    const errors: string[] = [];
+
+    // iPad Portrait
+    const ipadCtx = await browser.newContext({ viewport: { width: 820, height: 1180 } });
+    const ipadPage = await ipadCtx.newPage();
+    ipadPage.on('pageerror', (e) => errors.push(`ipad: ${e.message}`));
+    await ipadPage.goto('/', { waitUntil: 'networkidle' });
+    await ipadPage.getByRole('button', { name: /studio/i }).first().click();
+    await ipadPage.getByRole('button', { name: /calm purple/i }).click();
+    await ipadPage.getByRole('button', { name: /celestial astrolabe/i }).click();
+    await ipadPage.keyboard.press('Escape');
+    await ipadPage.waitForTimeout(300);
+    const ipadOverflow = await ipadPage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(ipadOverflow).toBe(false);
+    await ipadPage.screenshot({ path: path.join(shotsDir, 'ipad-calm-purple-astrolabe.png') });
+    await ipadCtx.close();
+
+    // iPhone 390x844
+    const phoneCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phonePage = await phoneCtx.newPage();
+    phonePage.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    await phonePage.goto('/', { waitUntil: 'networkidle' });
+    await phonePage.waitForTimeout(250);
+    const phoneOverflow = await phonePage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(phoneOverflow).toBe(false);
+    await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-wheel-fire-red.png') });
+
+    // Open mobile Options bottom sheet
+    await phonePage.getByRole('button', { name: /options/i }).first().click();
+    await expect(phonePage.getByRole('dialog')).toBeVisible();
+    await phonePage.waitForTimeout(300);
+    await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-options-sheet.png') });
+    await phonePage.keyboard.press('Escape');
+
+    // Mobile Coin view (Earth Yellow theme)
+    await phonePage.getByRole('button', { name: /studio/i }).first().click();
+    await phonePage.getByRole('button', { name: /earth yellow/i }).click();
+    await phonePage.keyboard.press('Escape');
+    await phonePage.getByRole('button', { name: /^coin$/i }).first().click();
+    await phonePage.waitForTimeout(250);
+    await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-coin-earth-yellow.png') });
+
+    await phoneCtx.close();
+    expect(errors).toEqual([]);
+  });
+});

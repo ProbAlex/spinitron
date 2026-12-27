@@ -1,0 +1,24 @@
+{
+  "name": "spinitron",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tactile decision wheel and coin flipper web app with recursive sub-wheel probability normalization.",
+  "license": "MIT",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client && npm run build -w server",
+    "test": "npm run test -w client && npm run test -w server",
+    "typecheck": "npm run typecheck -w client && npm run typecheck -w server",
+    "test:e2e": "playwright test",
+    "icons:generate": "node scripts/generate-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "concurrently": "^9.1.2"
+  }
+}

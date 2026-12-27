@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#341119"/>
+      <stop offset="55%" stop-color="#1D090E"/>
+      <stop offset="100%" stop-color="#0E0407"/>
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF0C2"/>
+      <stop offset="38%" stop-color="#E7B45A"/>
+      <stop offset="72%" stop-color="#B97D28"/>
+      <stop offset="100%" stop-color="#F6D48B"/>
+    </linearGradient>
+    <linearGradient id="rimDark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4A1D24"/>
+      <stop offset="100%" stop-color="#19080B"/>
+    </linearGradient>
+    <radialGradient id="hubGrad" cx="38%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#FFF5D4"/>
+      <stop offset="45%" stop-color="#E5AE52"/>
+      <stop offset="100%" stop-color="#8B5614"/>
+    </radialGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.52"/>
+    </filter>
+  </defs>
+
+  <!-- App icon base -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="url(#goldGrad)" stroke-width="3" stroke-opacity="0.32"/>
+
+  <!-- Outer machined bezel -->
+  <g filter="url(#dropShadow)">
+    <circle cx="256" cy="266" r="196" fill="url(#rimDark)" stroke="url(#goldGrad)" stroke-width="11"/>
+    <circle cx="256" cy="266" r="178" fill="none" stroke="#F6D48B" stroke-opacity="0.28" stroke-width="2"/>
+  </g>
+
+  <!-- 12 Faceted roulette sectors -->
+  <g>
+    <path d="M 256 266 L 256.00 100.00 A 166 166 0 0 1 339.00 122.24 Z" fill="#C82337" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 339.00 122.24 A 166 166 0 0 1 399.76 183.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 399.76 183.00 A 166 166 0 0 1 422.00 266.00 Z" fill="#D97B29" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 422.00 266.00 A 166 166 0 0 1 399.76 349.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 399.76 349.00 A 166 166 0 0 1 339.00 409.76 Z" fill="#B51F33" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 339.00 409.76 A 166 166 0 0 1 256.00 432.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 256.00 432.00 A 166 166 0 0 1 173.00 409.76 Z" fill="#E59D3C" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 173.00 409.76 A 166 166 0 0 1 112.24 349.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 112.24 349.00 A 166 166 0 0 1 90.00 266.00 Z" fill="#C82337" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 90.00 266.00 A 166 166 0 0 1 112.24 183.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 112.24 183.00 A 166 166 0 0 1 173.00 122.24 Z" fill="#D97B29" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+    <path d="M 256 266 L 173.00 122.24 A 166 166 0 0 1 256.00 100.00 Z" fill="#201016" stroke="#F5C97B" stroke-width="2.6" stroke-opacity="0.72"/>
+  </g>
+
+  <!-- Inner brass trim ring -->
+  <circle cx="256" cy="266" r="166" fill="none" stroke="url(#goldGrad)" stroke-width="5.5"/>
+
+  <!-- 12 Machined outer pegs -->
+  <g>
+    <circle cx="256.00" cy="84.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="347.00" cy="108.38" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="413.62" cy="175.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="438.00" cy="266.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="413.62" cy="357.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="347.00" cy="423.62" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="256.00" cy="448.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="165.00" cy="423.62" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="98.38" cy="357.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="74.00" cy="266.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="98.38" cy="175.00" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+    <circle cx="165.00" cy="108.38" r="5.5" fill="url(#goldGrad)" stroke="#42180C" stroke-width="1.2"/>
+  </g>
+
+  <!-- Precision center compass turret -->
+  <circle cx="256" cy="266" r="56" fill="#17080B" stroke="url(#goldGrad)" stroke-width="6"/>
+  <circle cx="256" cy="266" r="42" fill="url(#hubGrad)"/>
+  <!-- 4-point compass star inside turret -->
+  <path d="M 256 228 L 265 257 L 294 266 L 265 275 L 256 304 L 247 275 L 218 266 L 247 257 Z" fill="#2A0C12"/>
+  <circle cx="256" cy="266" r="7.5" fill="#FFF1C9"/>
+
+  <!-- 12 o'clock inlaid diamond pointer -->
+  <g filter="url(#dropShadow)">
+    <path d="M 256 46 L 279 72 L 256 132 L 233 72 Z" fill="url(#goldGrad)" stroke="#2A0D10" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M 256 58 L 266.35 72 L 256 118 L 245.65 72 Z" fill="#D92638"/>
+  </g>
+</svg>

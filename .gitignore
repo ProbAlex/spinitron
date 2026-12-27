@@ -1,0 +1,10 @@
+node_modules
+dist
+client/dist
+server/dist
+.env
+*.local
+test-results
+playwright-report
+coverage
+.DS_Store
