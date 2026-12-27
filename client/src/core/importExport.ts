@@ -628,6 +628,7 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
       id,
       title: sanitizeLabel(w.title, 'Untitled Wheel'),
       ...(desc ? { description: desc } : {}),
+      ...(w.favorite === true ? { favorite: true } : {}),
       autoNormalize: w.autoNormalize !== false,
       ...(validSkin ? { skin: validSkin } : {}),
       ...(validPalette ? { paletteId: validPalette } : {}),

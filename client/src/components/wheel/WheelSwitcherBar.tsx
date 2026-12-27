@@ -8,6 +8,7 @@ import {
   PieChart,
   Plus,
   Share2,
+  Star,
 } from 'lucide-react';
 import { useSpinitronStore } from '../../store/useSpinitronStore';
 import { collectReachableWheelIds, computeWheelAutoLeafCount } from '../../core/probability';
@@ -31,6 +32,7 @@ export function WheelSwitcherBar({
   const user = useSpinitronStore((s) => s.user);
   const setActiveWheel = useSpinitronStore((s) => s.setActiveWheel);
   const updateWheel = useSpinitronStore((s) => s.updateWheel);
+  const toggleFavoriteWheel = useSpinitronStore((s) => s.toggleFavoriteWheel);
   const createWheel = useSpinitronStore((s) => s.createWheel);
   const setNav = useSpinitronStore((s) => s.setNav);
   const setStudioOpen = useSpinitronStore((s) => s.setStudioOpen);
@@ -110,6 +112,32 @@ export function WheelSwitcherBar({
       }
     }
     return map;
+  }, [wheelOrder, wheels]);
+
+  const subWheelIds = useMemo(() => {
+    const linked = new Set<string>();
+    for (const id of wheelOrder) {
+      const w = wheels[id];
+      if (!w) continue;
+      for (const opt of w.options) {
+        if (opt.kind === 'wheel' && opt.linkedWheelId && opt.linkedWheelId !== id) {
+          linked.add(opt.linkedWheelId);
+        }
+      }
+    }
+    return linked;
+  }, [wheelOrder, wheels]);
+
+  const { favoriteWheelIds, otherWheelIds } = useMemo(() => {
+    const favs: string[] = [];
+    const others: string[] = [];
+    for (const id of wheelOrder) {
+      const w = wheels[id];
+      if (!w) continue;
+      if (w.favorite) favs.push(id);
+      else others.push(id);
+    }
+    return { favoriteWheelIds: favs, otherWheelIds: others };
   }, [wheelOrder, wheels]);
 
   if (!activeWheel) return null;
@@ -284,6 +312,33 @@ export function WheelSwitcherBar({
 
             <button
               type="button"
+              onClick={() => toggleFavoriteWheel(activeWheel.id)}
+              aria-pressed={Boolean(activeWheel.favorite)}
+              aria-label={
+                activeWheel.favorite
+                  ? `Unfavorite ${activeWheel.title}`
+                  : `Favorite ${activeWheel.title}`
+              }
+              title={activeWheel.favorite ? 'Remove from favorites' : 'Pin to favorites'}
+              className="pressable surface-hover inline-flex h-8 w-8 items-center justify-center rounded-full border shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: activeWheel.favorite
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-surface)',
+                borderColor: activeWheel.favorite
+                  ? 'var(--border-strong)'
+                  : 'var(--border-subtle)',
+                color: activeWheel.favorite ? 'var(--accent-ink)' : 'var(--text-secondary)',
+              }}
+            >
+              <Star
+                className="h-3.5 w-3.5"
+                fill={activeWheel.favorite ? 'currentColor' : 'none'}
+              />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setRenaming(true)}
               aria-label="Rename active wheel"
               title="Rename wheel"
@@ -310,18 +365,47 @@ export function WheelSwitcherBar({
             }}
             className="absolute left-0 top-full mt-2 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border p-1.5"
           >
-            {/* Strict role="listbox" containing only wheel options */}
+            {/* Strict role="listbox" containing only wheel options (Favorites pinned on top) */}
             <div
               ref={listboxRef}
               role="listbox"
               aria-label="Switch wheel"
               onKeyDown={handleListboxKeyDown}
-              className="max-h-64 overflow-y-auto space-y-0.5"
+              className="max-h-72 overflow-y-auto space-y-0.5"
             >
-              {wheelOrder.map((id) => {
+              {[
+                ...(favoriteWheelIds.length > 0
+                  ? [{ kind: 'header' as const, label: 'Favorites' }]
+                  : []),
+                ...favoriteWheelIds.map((id) => ({ kind: 'item' as const, id })),
+                ...(favoriteWheelIds.length > 0 && otherWheelIds.length > 0
+                  ? [{ kind: 'header' as const, label: 'Other Wheels' }]
+                  : []),
+                ...otherWheelIds.map((id) => ({ kind: 'item' as const, id })),
+              ].map((entry, idx) => {
+                if (entry.kind === 'header') {
+                  return (
+                    <div
+                      key={`hdr-${entry.label}-${idx}`}
+                      role="presentation"
+                      className="px-3 pt-2 pb-1 text-[11px] font-semibold"
+                      style={{
+                        color: 'var(--text-muted)',
+                        borderTop:
+                          idx > 0 ? '1px solid var(--border-subtle)' : undefined,
+                      }}
+                    >
+                      {entry.label}
+                    </div>
+                  );
+                }
+
+                const id = entry.id;
                 const w = wheels[id];
                 if (!w) return null;
                 const isSelected = id === activeWheel.id;
+                const isFavorite = Boolean(w.favorite);
+                const isSub = subWheelIds.has(id);
                 const count = leafCountByWheel[id] ?? 0;
                 const subLinks = w.options.filter(
                   (o) => o.kind === 'wheel' && o.linkedWheelId,
@@ -344,8 +428,28 @@ export function WheelSwitcherBar({
                       color: 'var(--text-primary)',
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate font-medium">{w.title}</span>
+                    <span className="inline-flex items-center gap-1.5 min-w-0 flex-1">
+                      {isFavorite && (
+                        <Star
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: 'var(--accent-ink)' }}
+                          fill="currentColor"
+                        />
+                      )}
+                      <span className="truncate font-medium">{w.title}</span>
+                    </span>
                     <span className="inline-flex items-center gap-1.5 shrink-0">
+                      {isSub && !isFavorite && (
+                        <span
+                          className="text-[10px] rounded px-1.5 py-0.5"
+                          style={{
+                            backgroundColor: 'var(--bg-surface-elevated)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          Sub
+                        </span>
+                      )}
                       {subLinks > 0 && (
                         <GitBranch
                           className="h-3.5 w-3.5"

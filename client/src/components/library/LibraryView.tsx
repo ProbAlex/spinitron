@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Copy,
   Download,
@@ -9,12 +11,15 @@ import {
   Play,
   Plus,
   Search,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { useSpinitronStore } from '../../store/useSpinitronStore';
 import { MiniWheelThumb } from './MiniWheelThumb';
 import { computeWheelAutoLeafCount } from '../../core/probability';
 import { buildSingleWheelBackupJson, triggerFileDownload } from '../../core/importExport';
+
+type LibraryFilter = 'all' | 'favorites' | 'top-level';
 
 export function LibraryView() {
   const wheels = useSpinitronStore((s) => s.workspace.wheels);
@@ -28,11 +33,31 @@ export function LibraryView() {
   const createWheel = useSpinitronStore((s) => s.createWheel);
   const duplicateWheel = useSpinitronStore((s) => s.duplicateWheel);
   const deleteWheel = useSpinitronStore((s) => s.deleteWheel);
+  const toggleFavoriteWheel = useSpinitronStore((s) => s.toggleFavoriteWheel);
+  const reorderWheels = useSpinitronStore((s) => s.reorderWheels);
   const pushToast = useSpinitronStore((s) => s.pushToast);
 
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<LibraryFilter>('all');
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  // Detect which wheels are referenced as a linked sub-wheel of another wheel
+  const subWheelIds = useMemo(() => {
+    const linked = new Set<string>();
+    for (const id of wheelOrder) {
+      const w = wheels[id];
+      if (!w) continue;
+      for (const opt of w.options) {
+        if (opt.kind === 'wheel' && opt.linkedWheelId && opt.linkedWheelId !== id) {
+          linked.add(opt.linkedWheelId);
+        }
+      }
+    }
+    return linked;
+  }, [wheelOrder, wheels]);
 
   // Memoize recursive leaf counts keyed by wheels so search typing stays instant
   const leafCountByWheel = useMemo(() => {
@@ -45,16 +70,43 @@ export function LibraryView() {
     return map;
   }, [wheelOrder, wheels]);
 
+  const favoriteCount = useMemo(
+    () => wheelOrder.filter((id) => Boolean(wheels[id]?.favorite)).length,
+    [wheelOrder, wheels],
+  );
+
+  const topLevelCount = useMemo(
+    () => wheelOrder.filter((id) => Boolean(wheels[id]) && !subWheelIds.has(id)).length,
+    [wheelOrder, wheels, subWheelIds],
+  );
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const canReorder = trimmedQuery.length === 0;
+
   const filteredIds = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return wheelOrder;
     return wheelOrder.filter((id) => {
       const w = wheels[id];
       if (!w) return false;
-      if (w.title.toLowerCase().includes(q)) return true;
-      return w.options.some((o) => o.label.toLowerCase().includes(q));
+      if (filter === 'favorites' && !w.favorite) return false;
+      if (filter === 'top-level' && subWheelIds.has(id)) return false;
+      if (!trimmedQuery) return true;
+      if (w.title.toLowerCase().includes(trimmedQuery)) return true;
+      return w.options.some((o) => o.label.toLowerCase().includes(trimmedQuery));
     });
-  }, [query, wheelOrder, wheels]);
+  }, [trimmedQuery, filter, wheelOrder, wheels, subWheelIds]);
+
+  const favoriteIds = useMemo(
+    () => filteredIds.filter((id) => Boolean(wheels[id]?.favorite)),
+    [filteredIds, wheels],
+  );
+
+  const otherIds = useMemo(
+    () => filteredIds.filter((id) => !wheels[id]?.favorite),
+    [filteredIds, wheels],
+  );
+
+  const showGroupedSections =
+    filter === 'all' && trimmedQuery.length === 0 && favoriteIds.length > 0;
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,12 +119,288 @@ export function LibraryView() {
 
   const handleExportSingle = (wheelId: string, title: string) => {
     const json = buildSingleWheelBackupJson(wheelId, useSpinitronStore.getState().workspace);
-    const slug = title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'wheel';
+    const slug =
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'wheel';
     triggerFileDownload(`${slug}.spinitron.json`, json);
     pushToast(`Exported "${title}"`, { variant: 'success' });
+  };
+
+  const renderWheelCard = (id: string, groupIds: string[], indexInGroup: number) => {
+    const wheel = wheels[id];
+    if (!wheel) return null;
+
+    const isActive = activeWheelId === id;
+    const isFavorite = Boolean(wheel.favorite);
+    const isSubWheel = subWheelIds.has(id);
+    const directItems = wheel.options.length;
+    const subWheelCount = wheel.options.filter(
+      (o) => o.kind === 'wheel' && Boolean(o.linkedWheelId),
+    ).length;
+    const leafCount = leafCountByWheel[id] ?? 0;
+
+    const prevId = indexInGroup > 0 ? groupIds[indexInGroup - 1] : undefined;
+    const nextId = indexInGroup < groupIds.length - 1 ? groupIds[indexInGroup + 1] : undefined;
+    const isDragging = draggedId === id;
+    const isDragOver = dragOverId === id && draggedId !== null && draggedId !== id;
+
+    // Only allow dropping onto a card in the same visual section so items don't jump sections unexpectedly
+    const draggedInSameGroup = draggedId !== null && groupIds.includes(draggedId);
+
+    return (
+      <article
+        key={id}
+        data-wheel-id={id}
+        draggable={canReorder && groupIds.length > 1}
+        onDragStart={(e) => {
+          if (!canReorder || groupIds.length <= 1) return;
+          setDraggedId(id);
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', id);
+        }}
+        onDragOver={(e) => {
+          if (!canReorder || !draggedInSameGroup || draggedId === id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverId !== id) setDragOverId(id);
+        }}
+        onDragLeave={() => {
+          if (dragOverId === id) setDragOverId(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (canReorder && draggedInSameGroup && draggedId && draggedId !== id) {
+            reorderWheels(draggedId, id);
+          }
+          setDraggedId(null);
+          setDragOverId(null);
+        }}
+        onDragEnd={() => {
+          setDraggedId(null);
+          setDragOverId(null);
+        }}
+        className="flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-[border-color,opacity,transform] duration-150"
+        style={{
+          backgroundColor: isDragOver ? 'var(--bg-surface-elevated)' : 'var(--bg-surface)',
+          borderColor: isDragOver
+            ? 'var(--accent)'
+            : isActive
+              ? 'var(--border-strong)'
+              : 'var(--border-subtle)',
+          opacity: isDragging ? 0.52 : 1,
+        }}
+      >
+        <div className="flex items-start gap-3.5 min-w-0">
+          <MiniWheelThumb
+            wheelId={id}
+            wheels={wheels}
+            themeId={themeId}
+            defaultPalette={defaultPalette}
+            size={68}
+          />
+
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex items-start justify-between gap-1.5">
+              <div className="min-w-0 flex-1">
+                <h2
+                  className="font-display text-base font-semibold tracking-[-0.015em] leading-snug truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {wheel.title}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleFavoriteWheel(id)}
+                  aria-pressed={isFavorite}
+                  aria-label={
+                    isFavorite ? `Unfavorite ${wheel.title}` : `Favorite ${wheel.title}`
+                  }
+                  title={isFavorite ? 'Remove from favorites' : 'Pin to favorites'}
+                  className="pressable surface-hover inline-flex h-8 w-8 items-center justify-center rounded-full border cursor-pointer"
+                  style={{
+                    backgroundColor: isFavorite
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: isFavorite ? 'var(--border-strong)' : 'var(--border-subtle)',
+                    color: isFavorite ? 'var(--accent-ink)' : 'var(--text-muted)',
+                  }}
+                >
+                  <Star
+                    className="h-3.5 w-3.5"
+                    fill={isFavorite ? 'currentColor' : 'none'}
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isActive && (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-ink)',
+                  }}
+                >
+                  Active
+                </span>
+              )}
+              {isSubWheel && (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-elevated)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Sub-wheel
+                </span>
+              )}
+            </div>
+
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span className="inline-flex items-center gap-1 font-mono-num">
+                <Layers className="h-3 w-3" style={{ color: 'var(--text-muted)' }} />
+                {directItems} {directItems === 1 ? 'slice' : 'slices'}
+              </span>
+
+              {subWheelCount > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono-num">
+                  <GitBranch className="h-3 w-3" style={{ color: 'var(--metal-mid)' }} />
+                  {subWheelCount} linked
+                </span>
+              )}
+            </div>
+
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <span
+                className="font-mono-num font-medium"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {leafCount}
+              </span>{' '}
+              total final {leafCount === 1 ? 'outcome' : 'outcomes'}
+            </div>
+          </div>
+        </div>
+
+        {/* Actions row (fits cleanly on a single line across mobile and desktop) */}
+        <div
+          className="flex items-center gap-1 pt-3"
+          style={{ borderTop: '1px solid var(--border-subtle)' }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWheel(id);
+              setNav('spin');
+            }}
+            className="pressable accent-hover flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            style={{
+              backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-surface-elevated)',
+              color: isActive ? 'var(--text-on-accent)' : 'var(--text-primary)',
+            }}
+          >
+            <Play className="h-3.5 w-3.5 shrink-0" />
+            <span>Open &amp; Spin</span>
+          </button>
+
+          {/* Accessible touch & keyboard reorder controls */}
+          {canReorder && groupIds.length > 1 && (
+            <>
+              <button
+                type="button"
+                disabled={!prevId}
+                onClick={() => {
+                  if (prevId) reorderWheels(id, prevId);
+                }}
+                aria-label={`Move ${wheel.title} earlier`}
+                title="Move earlier"
+                className="pressable surface-hover inline-flex h-8 w-8 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!nextId}
+                onClick={() => {
+                  if (nextId) reorderWheels(id, nextId);
+                }}
+                aria-label={`Move ${wheel.title} later`}
+                title="Move later"
+                className="pressable surface-hover inline-flex h-8 w-8 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => duplicateWheel(id)}
+            aria-label={`Duplicate ${wheel.title}`}
+            title="Duplicate wheel"
+            className="pressable surface-hover inline-flex h-8 w-8 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleExportSingle(id, wheel.title)}
+            aria-label={`Export ${wheel.title}`}
+            title="Export wheel JSON"
+            className="pressable surface-hover inline-flex h-8 w-8 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => deleteWheel(id)}
+            disabled={wheelOrder.length <= 1}
+            aria-label={`Delete ${wheel.title}`}
+            title="Delete wheel"
+            className="pressable surface-hover inline-flex h-8 w-8 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </article>
+    );
   };
 
   return (
@@ -88,8 +416,8 @@ export function LibraryView() {
           </h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
             <span className="font-mono-num">{wheelOrder.length}</span>{' '}
-            {wheelOrder.length === 1 ? 'saved wheel' : 'saved wheels'} ready to spin or
-            link as sub-wheels
+            {wheelOrder.length === 1 ? 'saved wheel' : 'saved wheels'} · Star top-level wheels
+            to keep them pinned above sub-wheels
           </p>
         </div>
 
@@ -178,186 +506,166 @@ export function LibraryView() {
         </form>
       )}
 
-      {/* Search bar */}
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
-          style={{ color: 'var(--text-muted)' }}
-        />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search wheels or options..."
-          aria-label="Search saved wheels"
-          className="w-full rounded-2xl border pl-10 pr-4 py-2.5 text-sm"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        />
+      {/* Search + compact filter pills (not tabs) */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div className="relative flex-1 min-w-0">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
+            style={{ color: 'var(--text-muted)' }}
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search wheels or options..."
+            aria-label="Search saved wheels"
+            className="w-full rounded-2xl border pl-10 pr-4 py-2.5 text-sm"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
+        </div>
+
+        <div
+          role="group"
+          aria-label="Filter library wheels"
+          className="flex flex-wrap items-center gap-1.5 shrink-0"
+        >
+          {(
+            [
+              { id: 'all', label: 'All', count: wheelOrder.length },
+              { id: 'favorites', label: 'Favorites', count: favoriteCount },
+              { id: 'top-level', label: 'Top-Level', count: topLevelCount },
+            ] as const
+          ).map((item) => {
+            const selected = filter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setFilter(item.id)}
+                className="pressable surface-hover inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  borderColor: selected ? 'var(--border-strong)' : 'var(--border-subtle)',
+                  color: selected ? 'var(--text-primary)' : 'var(--text-secondary)',
+                }}
+              >
+                {item.id === 'favorites' && (
+                  <Star
+                    className="h-3.5 w-3.5"
+                    style={{ color: 'var(--accent-ink)' }}
+                    fill={selected ? 'currentColor' : 'none'}
+                  />
+                )}
+                <span>{item.label}</span>
+                <span
+                  className="font-mono-num text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Wheel cards grid */}
+      {/* Wheel cards */}
       {filteredIds.length === 0 ? (
         <div
-          className="rounded-2xl border p-8 text-center text-sm"
+          className="rounded-2xl border p-8 text-center text-sm space-y-2"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-muted)',
           }}
         >
-          No wheels matched &ldquo;{query}&rdquo;.
+          <p>
+            {trimmedQuery
+              ? `No wheels matched "${query}".`
+              : filter === 'favorites'
+                ? 'No favorite wheels yet. Star any wheel to keep it pinned at the top.'
+                : 'No top-level wheels found.'}
+          </p>
+          {filter !== 'all' && !trimmedQuery && (
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className="pressable surface-hover inline-flex items-center rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Show All Wheels
+            </button>
+          )}
+        </div>
+      ) : showGroupedSections ? (
+        <div className="space-y-6">
+          {/* Pinned Favorites section */}
+          <section aria-label="Favorite wheels" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="inline-flex items-center gap-2 text-sm font-semibold"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Star
+                  className="h-4 w-4"
+                  style={{ color: 'var(--accent-ink)' }}
+                  fill="currentColor"
+                />
+                <span>Favorites</span>
+                <span
+                  className="font-mono-num text-xs font-normal"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {favoriteIds.length}
+                </span>
+              </h2>
+              {favoriteIds.length > 1 && (
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Drag or use arrows to reorder
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {favoriteIds.map((id, idx) => renderWheelCard(id, favoriteIds, idx))}
+            </div>
+          </section>
+
+          {/* Remaining wheels section */}
+          {otherIds.length > 0 && (
+            <section aria-label="All other wheels" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  className="inline-flex items-center gap-2 text-sm font-semibold"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <span>Other Wheels</span>
+                  <span
+                    className="font-mono-num text-xs font-normal"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {otherIds.length}
+                  </span>
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {otherIds.map((id, idx) => renderWheelCard(id, otherIds, idx))}
+              </div>
+            </section>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredIds.map((id) => {
-            const wheel = wheels[id];
-            if (!wheel) return null;
-            const isActive = activeWheelId === id;
-            const directItems = wheel.options.length;
-            const subWheelCount = wheel.options.filter(
-              (o) => o.kind === 'wheel' && Boolean(o.linkedWheelId),
-            ).length;
-            const leafCount = leafCountByWheel[id] ?? 0;
-
-            return (
-              <article
-                key={id}
-                className="flex flex-col justify-between gap-4 rounded-2xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: isActive ? 'var(--border-strong)' : 'var(--border-subtle)',
-                }}
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <MiniWheelThumb
-                    wheelId={id}
-                    wheels={wheels}
-                    themeId={themeId}
-                    defaultPalette={defaultPalette}
-                    size={68}
-                  />
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h2
-                        className="font-display text-base font-semibold tracking-[-0.015em] leading-snug truncate"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {wheel.title}
-                      </h2>
-                      {isActive && (
-                        <span
-                          className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            backgroundColor: 'var(--accent-soft)',
-                            color: 'var(--accent-ink)',
-                          }}
-                        >
-                          Active
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      <span className="inline-flex items-center gap-1 font-mono-num">
-                        <Layers className="h-3 w-3" style={{ color: 'var(--text-muted)' }} />
-                        {directItems} {directItems === 1 ? 'slice' : 'slices'}
-                      </span>
-
-                      {subWheelCount > 0 && (
-                        <span className="inline-flex items-center gap-1 font-mono-num">
-                          <GitBranch className="h-3 w-3" style={{ color: 'var(--metal-mid)' }} />
-                          {subWheelCount} linked
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      <span className="font-mono-num font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        {leafCount}
-                      </span>{' '}
-                      total final {leafCount === 1 ? 'outcome' : 'outcomes'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Actions row */}
-                <div
-                  className="flex items-center gap-1.5 pt-3"
-                  style={{ borderTop: '1px solid var(--border-subtle)' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveWheel(id);
-                      setNav('spin');
-                    }}
-                    className="pressable accent-hover flex-1 inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold cursor-pointer"
-                    style={{
-                      backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-surface-elevated)',
-                      color: isActive ? 'var(--text-on-accent)' : 'var(--text-primary)',
-                    }}
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Open &amp; Spin
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => duplicateWheel(id)}
-                    aria-label={`Duplicate ${wheel.title}`}
-                    title="Duplicate wheel"
-                    className="pressable surface-hover inline-flex h-8 w-8 items-center justify-center rounded-full border cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleExportSingle(id, wheel.title)}
-                    aria-label={`Export ${wheel.title}`}
-                    title="Export wheel JSON"
-                    className="pressable surface-hover inline-flex h-8 w-8 items-center justify-center rounded-full border cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => deleteWheel(id)}
-                    disabled={wheelOrder.length <= 1}
-                    aria-label={`Delete ${wheel.title}`}
-                    title="Delete wheel"
-                    className="pressable surface-hover inline-flex h-8 w-8 items-center justify-center rounded-full border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                    style={{
-                      backgroundColor: 'var(--bg-surface-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+          {filteredIds.map((id, idx) => renderWheelCard(id, filteredIds, idx))}
         </div>
       )}
     </div>

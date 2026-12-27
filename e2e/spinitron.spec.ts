@@ -111,9 +111,22 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(shotsDir, 'desktop-coin-flipper.png') });
 
-    // Library view
+    // Library view: verify pinned Favorites section, reordering, filtering, and favoriting
     await page.getByRole('button', { name: /^library$/i }).first().click();
     await expect(page.getByText(/Movie Night Genre/i)).toBeVisible();
+    await expect(page.getByRole('region', { name: /favorite wheels/i })).toBeVisible();
+
+    // Reorder inside Favorites: move "Movie Night Genre" earlier so it leads Favorites
+    await page.getByRole('button', { name: /move movie night genre earlier/i }).click();
+    const favSection = page.getByRole('region', { name: /favorite wheels/i });
+    await expect(favSection.locator('article').first()).toContainText('Movie Night Genre');
+
+    // Filter to Top-Level and back to All
+    await page.getByRole('button', { name: /top-level/i }).click();
+    await expect(page.getByText("What's for Dinner?")).toBeVisible();
+    await expect(page.getByText('Thai Spots')).toHaveCount(0);
+    await page.getByRole('button', { name: /^all\b/i }).click();
+
     await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
 
     // Import & Export modal: import Wheel of Names URL query string

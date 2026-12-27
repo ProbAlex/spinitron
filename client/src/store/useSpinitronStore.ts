@@ -74,6 +74,8 @@ interface SpinitronState {
   duplicateWheel: (wheelId: string) => string | null;
   deleteWheel: (wheelId: string) => void;
   updateWheel: (wheelId: string, patch: Partial<Omit<Wheel, 'id' | 'options'>>) => void;
+  toggleFavoriteWheel: (wheelId: string) => void;
+  reorderWheels: (fromWheelId: string, toWheelId: string) => void;
 
   // Option CRUD
   addOption: (wheelId: string, label: string, kind?: 'item' | 'wheel', linkedWheelId?: string) => void;
@@ -210,6 +212,7 @@ function areWheelsStructurallyEqual(a: Wheel, b: Wheel): boolean {
   if (
     a.title !== b.title ||
     (a.description ?? '') !== (b.description ?? '') ||
+    Boolean(a.favorite) !== Boolean(b.favorite) ||
     a.autoNormalize !== b.autoNormalize ||
     (a.skin ?? '') !== (b.skin ?? '') ||
     (a.paletteId ?? '') !== (b.paletteId ?? '') ||
@@ -601,6 +604,7 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
       const copy: Wheel = {
         ...src,
         id,
+        favorite: undefined,
         title: `${src.title} (Copy)`.slice(0, 120),
         options: src.options.map((o) => ({ ...o, id: makeId('opt') })),
         createdAt: now,
@@ -680,6 +684,59 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
           },
         };
       });
+    },
+
+    toggleFavoriteWheel: (wheelId) => {
+      const target = get().workspace.wheels[wheelId];
+      if (!target) return;
+      const nextFav = !target.favorite;
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          if (nextFav) {
+            updated.favorite = true;
+          } else {
+            delete updated.favorite;
+          }
+          return {
+            ...prev,
+            wheels: {
+              ...prev.wheels,
+              [wheelId]: updated,
+            },
+          };
+        },
+        { recordUndo: true },
+      );
+      get().pushToast(
+        nextFav ? `Favorited "${target.title}"` : `Removed "${target.title}" from favorites`,
+        { variant: 'default', canUndo: true },
+      );
+    },
+
+    reorderWheels: (fromWheelId, toWheelId) => {
+      if (fromWheelId === toWheelId) return;
+      commitWorkspace(
+        (prev) => {
+          const fromIdx = prev.wheelOrder.indexOf(fromWheelId);
+          const toIdx = prev.wheelOrder.indexOf(toWheelId);
+          if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+          const nextOrder = [...prev.wheelOrder];
+          const [moved] = nextOrder.splice(fromIdx, 1);
+          if (!moved) return prev;
+          nextOrder.splice(toIdx, 0, moved);
+          return {
+            ...prev,
+            wheelOrder: nextOrder,
+          };
+        },
+        { recordUndo: true },
+      );
     },
 
     addOption: (wheelId, label, kind = 'item', linkedWheelId) => {

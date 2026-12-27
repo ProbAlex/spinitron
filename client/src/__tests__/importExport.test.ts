@@ -18,6 +18,8 @@ describe('Import & Export parsers', () => {
     if (parsed.kind === 'spinitron-backup') {
       expect(parsed.workspace.wheelOrder).toEqual(ws.wheelOrder);
       expect(Object.keys(parsed.workspace.wheels)).toEqual(Object.keys(ws.wheels));
+      expect(parsed.workspace.wheels['wheel-dinner']?.favorite).toBe(true);
+      expect(parsed.workspace.wheels['wheel-thai']?.favorite).toBeUndefined();
       expect(parsed.workspace.preferences.theme).toBe('fire-red');
     }
   });

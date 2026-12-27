@@ -121,6 +121,7 @@ export const wheelSchema = z.object({
   id: z.string().min(1).max(128),
   title: noControlChars(z.string().min(1).max(120)),
   description: noControlChars(z.string().max(500)).optional(),
+  favorite: z.boolean().optional(),
   autoNormalize: z.boolean(),
   skin: wheelSkinIdSchema.optional(),
   paletteId: slicePaletteIdSchema.optional(),

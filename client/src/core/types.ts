@@ -50,6 +50,7 @@ export interface Wheel {
   id: string;
   title: string;
   description?: string;
+  favorite?: boolean;
   autoNormalize: boolean;
   skin?: WheelSkinId;
   paletteId?: SlicePaletteId;
