@@ -27,6 +27,8 @@ export interface WheelRenderParams {
   highlightedSliceId?: string | null;
   highlightFade?: number;
   reducedMotion?: boolean;
+  mysteryMode?: boolean;
+  revealedOptionId?: string | null;
 }
 
 interface RgbColor {
@@ -95,14 +97,16 @@ function buildCacheKey(
   paletteId: SlicePaletteId,
   accent: string,
   activeSlices: readonly ResolvedSlice[],
+  mysteryMode: boolean,
+  revealedOptionId: string | null,
 ): string {
   const sliceSig = activeSlices
     .map(
       (s) =>
-        `${s.pocketKey ?? s.option.id}|${s.option.label}|${s.option.kind}|${s.option.color ?? ''}|${s.startAngle.toFixed(4)}|${s.endAngle.toFixed(4)}`,
+        `${s.pocketKey ?? s.option.id}|${s.logicalIndex ?? ''}|${s.logicalCount ?? ''}|${s.option.label}|${s.option.kind}|${s.option.color ?? ''}|${s.startAngle.toFixed(4)}|${s.endAngle.toFixed(4)}`,
     )
     .join(';');
-  return `${Math.round(size)}:${dpr.toFixed(2)}:${skin}:${themeId}:${paletteId}:${accent}:${sliceSig}`;
+  return `${Math.round(size)}:${dpr.toFixed(2)}:${skin}:${themeId}:${paletteId}:${accent}:${mysteryMode ? 'M' : 'N'}:${revealedOptionId ?? ''}:${sliceSig}`;
 }
 
 function truncateTextToFit(
@@ -229,6 +233,8 @@ export class WheelCanvasRenderer {
     themeId: ThemeId;
     paletteId: SlicePaletteId;
     accent: string;
+    mysteryMode: boolean;
+    revealedOptionId: string | null;
   } | null = null;
   private lastActiveSlices: readonly ResolvedSlice[] = [];
 
@@ -310,6 +316,9 @@ export class WheelCanvasRenderer {
     const rotorSizeCss = Math.ceil(geo.wheelR * 2 + 28);
     const rotorPx = Math.max(1, Math.round(rotorSizeCss * dpr));
 
+    const mysteryMode = Boolean(params.mysteryMode);
+    const revealedOptionId = params.revealedOptionId ?? null;
+
     // Fast-path ref check skips filtering & string cache-key serialization on every spin frame
     const rotorRefsMatch =
       this.rotorCanvas !== null &&
@@ -320,7 +329,9 @@ export class WheelCanvasRenderer {
       this.lastRotorRefs.skin === params.skin &&
       this.lastRotorRefs.themeId === params.themeId &&
       this.lastRotorRefs.paletteId === params.paletteId &&
-      this.lastRotorRefs.accent === accent;
+      this.lastRotorRefs.accent === accent &&
+      this.lastRotorRefs.mysteryMode === mysteryMode &&
+      this.lastRotorRefs.revealedOptionId === revealedOptionId;
 
     let activeSlices: readonly ResolvedSlice[];
     let rotorBuffer: HTMLCanvasElement | null;
@@ -341,6 +352,8 @@ export class WheelCanvasRenderer {
         params.paletteId,
         accent,
         activeSlices,
+        mysteryMode,
+        revealedOptionId,
       );
       rotorBuffer = this.ensureCanvas(this.rotorCanvas, rotorPx, rotorPx);
       this.rotorCanvas = rotorBuffer;
@@ -362,6 +375,8 @@ export class WheelCanvasRenderer {
             theme,
             params.paletteId,
             accent,
+            mysteryMode,
+            revealedOptionId,
           );
           rCtx.restore();
           this.rotorCacheKey = cacheKey;
@@ -376,6 +391,8 @@ export class WheelCanvasRenderer {
         themeId: params.themeId,
         paletteId: params.paletteId,
         accent,
+        mysteryMode,
+        revealedOptionId,
       };
     }
 
@@ -505,6 +522,8 @@ export class WheelCanvasRenderer {
         theme,
         params.paletteId,
         accent,
+        mysteryMode,
+        revealedOptionId,
       );
     }
 
@@ -696,6 +715,8 @@ export class WheelCanvasRenderer {
     theme: ThemeDefinition,
     paletteId: SlicePaletteId,
     accent: string,
+    mysteryMode: boolean,
+    revealedOptionId: string | null,
   ): void {
     const v = theme.cssVars;
 
@@ -734,8 +755,8 @@ export class WheelCanvasRenderer {
       const rawColor = resolveSliceColor(
         theme.id,
         paletteId,
-        i,
-        slices.length,
+        slice.logicalIndex ?? i,
+        slice.logicalCount ?? slices.length,
         slice.option.color,
       );
       resolvedColors.push(rawColor);
@@ -1158,7 +1179,16 @@ export class WheelCanvasRenderer {
     }
 
     // 4. Radially-aligned crisp slice typography + nested-wheel glyph
-    this.drawSliceLabels(ctx, wheelR, hubR, slices, effectiveTextBg, skin);
+    this.drawSliceLabels(
+      ctx,
+      wheelR,
+      hubR,
+      slices,
+      effectiveTextBg,
+      skin,
+      mysteryMode,
+      revealedOptionId,
+    );
 
     // 5. Rim pegs at every slice boundary
     this.drawRotorPegs(ctx, wheelR, slices, resolvedColors, skin, theme, accent);
@@ -1173,6 +1203,8 @@ export class WheelCanvasRenderer {
     slices: readonly ResolvedSlice[],
     effectiveTextBg: readonly string[],
     skin: WheelSkinId,
+    mysteryMode: boolean,
+    revealedOptionId: string | null,
   ): void {
     const innerTextR = hubR + Math.max(14, wheelR * 0.11);
     const outerTextR = wheelR - Math.max(16, wheelR * 0.085);
@@ -1209,15 +1241,42 @@ export class WheelCanvasRenderer {
       const bgHex = effectiveTextBg[i] ?? '#1a1a1a';
       const textColor = getReadableSliceTextColor(bgHex);
       const isDarkText = textColor === '#140e0d';
-      const isNestedWheel = slice.option.kind === 'wheel';
+      const isMysteryHidden = mysteryMode && slice.option.id !== revealedOptionId;
+      const isNestedWheel = !isMysteryHidden && slice.option.kind === 'wheel';
       const glyphReserve = isNestedWheel ? fontSize * 1.45 : 0;
 
       ctx.save();
       ctx.rotate(midAngle);
 
       const fontFamily = "'Plus Jakarta Sans Variable', system-ui, -apple-system, sans-serif";
-      ctx.font = `600 ${fontSize.toFixed(1)}px ${fontFamily}`;
       ctx.textBaseline = 'middle';
+
+      if (isMysteryHidden) {
+        const mysteryFont = Math.max(
+          10,
+          Math.min(23, fontSize * 1.24, chordHeight * 0.72),
+        );
+        const mysteryR = midR + availableLen * 0.12;
+        ctx.restore();
+        ctx.save();
+        ctx.translate(Math.cos(midAngle) * mysteryR, Math.sin(midAngle) * mysteryR);
+        ctx.rotate(midAngle + Math.PI * 0.5);
+        ctx.font = `700 ${mysteryFont.toFixed(1)}px ${fontFamily}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = isDarkText
+          ? 'rgba(255, 255, 255, 0.22)'
+          : 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = skin === 'cyber-neon' ? 4 : 2;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0.75;
+        ctx.fillStyle = hexAlpha(textColor, 0.92);
+        ctx.fillText('?', 0, 0);
+        ctx.restore();
+        continue;
+      }
+
+      ctx.font = `600 ${fontSize.toFixed(1)}px ${fontFamily}`;
       ctx.textAlign = 'right';
 
       const maxTextWidth = availableLen - glyphReserve;

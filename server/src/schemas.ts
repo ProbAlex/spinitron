@@ -117,12 +117,27 @@ export const wheelOptionSchema = z.object({
   color: hexColorSchema.optional(),
 });
 
+export const spinRecordSchema = z.object({
+  id: z.string().min(1).max(128),
+  wheelId: z.string().min(1).max(128),
+  optionId: z.string().min(1).max(128),
+  optionLabel: noControlChars(z.string().min(1).max(120)),
+  pathLabels: z.array(noControlChars(z.string().min(1).max(120))).max(16).optional(),
+  eliminated: z.boolean().optional(),
+  timestamp: z.string().min(1).max(64),
+});
+
 export const wheelSchema = z.object({
   id: z.string().min(1).max(128),
   title: noControlChars(z.string().min(1).max(120)),
   description: noControlChars(z.string().max(500)).optional(),
   favorite: z.boolean().optional(),
   rouletteStyle: z.enum(['european', 'american']).optional(),
+  staggerRepeat: z.number().int().min(2).max(12).optional(),
+  eliminationMode: z.boolean().optional(),
+  mysteryMode: z.boolean().optional(),
+  cooldownCount: z.number().int().min(0).max(5).optional(),
+  recentSpins: z.array(spinRecordSchema).max(20).optional(),
   autoNormalize: z.boolean(),
   skin: wheelSkinIdSchema.optional(),
   paletteId: slicePaletteIdSchema.optional(),

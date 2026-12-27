@@ -129,9 +129,17 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
 
     await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
 
-    // Create a True Roulette wheel right from the "+ New Wheel" creator
+    // Open "+ New Wheel" creator: verify all 3 Wheel Types + separate Templates section underneath
     await page.getByRole('button', { name: /new wheel/i }).click();
-    await page.getByRole('button', { name: /true roulette/i }).click();
+    const typeGroup = page.getByRole('group', { name: /new wheel type/i });
+    await expect(typeGroup.getByRole('button', { name: /^standard$/i })).toBeVisible();
+    await expect(typeGroup.getByRole('button', { name: /elimination/i })).toBeVisible();
+    await expect(typeGroup.getByRole('button', { name: /true roulette/i })).toBeVisible();
+    await expect(page.getByText('Templates', { exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-new-wheel-templates.png') });
+
+    // Create a True Roulette wheel right from the "+ New Wheel" creator
+    await typeGroup.getByRole('button', { name: /true roulette/i }).click();
     await page.getByLabel(/new wheel title/i).fill('Monte Carlo Roulette');
     await page.getByRole('button', { name: /create roulette/i }).click();
 
@@ -148,8 +156,8 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(shotsDir, 'desktop-true-roulette.png') });
 
-    // Toggle to Double Zero (38 pockets: 47.4% / 47.4% / 5.3%) and spin
-    await page.getByRole('button', { name: /double 00 \(38\)/i }).click();
+    // Toggle to Double Zero (38 pockets: 47.4% / 47.4% / 5.3%) inside Configure Wheel and spin
+    await page.getByRole('button', { name: /double zero \(38 pockets\)/i }).click();
     await expect(page.getByText(/True Roulette · 38 pockets/i)).toBeVisible();
     await expect(page.getByText('47.4%')).toHaveCount(2);
     await expect(page.getByText('5.3%')).toBeVisible();
@@ -163,10 +171,56 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
     await page.getByRole('button', { name: /^done$/i }).click();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // Return to Library for Import & Export test & verify Roulette card thumbnail/badge
+    // Test Template creation ("Yes / No / Maybe" -> generalized Staggered 4x), Mystery Mode & Elimination Mode
     await page.getByRole('button', { name: /^library$/i }).first().click();
     await expect(page.getByText(/Roulette \(38\)/i)).toBeVisible();
     await page.screenshot({ path: path.join(shotsDir, 'desktop-library.png') });
+
+    await page.getByRole('button', { name: /new wheel/i }).click();
+    await page.getByRole('button', { name: /yes \/ no \/ maybe/i }).click();
+    await expect(page.getByText(/Staggered 4x · 12 pockets/i)).toBeVisible();
+
+    // Toggle Mystery Mode ON in Configure Wheel and capture screenshot
+    const modesGroup = page.getByRole('group', { name: /wheel behavior modes/i });
+    await modesGroup.getByRole('button', { name: /mystery/i }).click();
+    await expect(page.getByText('Mystery', { exact: true }).first()).toBeVisible();
+    const tplToastDismiss = page.getByRole('button', { name: /dismiss notification/i });
+    if (await tplToastDismiss.count()) {
+      await tplToastDismiss.first().click();
+    }
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-mystery-staggered.png') });
+
+    // Turn Mystery off, turn Elimination ON in Configure Wheel, and run a full 3->2->1 Last One Standing tournament!
+    await modesGroup.getByRole('button', { name: /mystery/i }).click();
+    await modesGroup.getByRole('button', { name: /elimination/i }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByTestId('spin-cta').click();
+    await expect(page.getByRole('button', { name: /spin next round/i })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: /spin next round/i }).click();
+    await expect(page.getByRole('dialog').getByText(/last one standing/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('dialog').getByRole('button', { name: /restore all/i }).click();
+    await expect(page.getByText(/3\/3 active/i)).toBeVisible();
+
+    // Turn Elimination off, verify Spin History & Cooldown drawer ("Last 1" mutes the recent winner)
+    await modesGroup.getByRole('button', { name: /elimination/i }).click();
+    await page.getByRole('button', { name: /open spin history and cooldown/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: /^last 1$/i }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/1 on cooldown/i)).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // Test Extract to Sub-Wheel (select 2 of the 3 options -> bundle into a new linked sub-wheel)
+    await page.getByRole('button', { name: /^extract$/i }).click();
+    await page.getByRole('checkbox', { name: /select yes to extract/i }).click();
+    await page.getByRole('checkbox', { name: /select no to extract/i }).click();
+    await page.getByLabel(/extracted sub-wheel name/i).fill('Binary Split');
+    await page.getByRole('button', { name: /extract \(2\)/i }).click();
+    await expect(page.locator('input[value="Binary Split"]').first()).toBeVisible();
+
+    // Return to Library for Import & Export test
+    await page.getByRole('button', { name: /^library$/i }).first().click();
 
     // Import & Export modal: import Wheel of Names URL query string
     await page.getByRole('button', { name: /import/i }).first().click();

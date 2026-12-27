@@ -88,8 +88,8 @@ export const MiniWheelThumb = memo(function MiniWheelThumb({
             const fill = resolveSliceColor(
               themeId,
               paletteId,
-              idx,
-              activeSlices.length,
+              slice.logicalIndex ?? idx,
+              slice.logicalCount ?? activeSlices.length,
               slice.option.color,
             );
             // Offset by -PI/2 so slice 0 starts at 12 o'clock

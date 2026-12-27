@@ -5,6 +5,7 @@ import { WheelStage } from './components/wheel/WheelStage';
 import { WheelSwitcherBar } from './components/wheel/WheelSwitcherBar';
 import { OptionsPanel } from './components/wheel/OptionsPanel';
 import { LeafOddsDrawer } from './components/wheel/LeafOddsDrawer';
+import { SpinHistoryDrawer } from './components/wheel/SpinHistoryDrawer';
 import { CoinStage } from './components/coin/CoinStage';
 import { LibraryView } from './components/library/LibraryView';
 import { StudioSheet } from './components/customize/StudioSheet';
@@ -32,6 +33,7 @@ export function App() {
   const [desktopOptionsOpen, setDesktopOptionsOpen] = useState(true);
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [leafOddsOpen, setLeafOddsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Hydrate local IndexedDB + check auth session on mount
   useEffect(() => {
@@ -86,6 +88,7 @@ export function App() {
             <div className="flex-1 flex flex-col items-center justify-start lg:justify-center gap-3 px-3 sm:px-6 pt-3 pb-[calc(6.5rem+var(--safe-bottom))] lg:pb-6 min-w-0">
               <WheelSwitcherBar
                 onOpenLeafOdds={() => setLeafOddsOpen(true)}
+                onOpenHistory={() => setHistoryOpen(true)}
                 onToggleDesktopOptions={() => setDesktopOptionsOpen((o) => !o)}
                 desktopOptionsOpen={desktopOptionsOpen}
               />
@@ -94,6 +97,7 @@ export function App() {
                 <WheelStage
                   onOpenOptions={() => setMobileOptionsOpen(true)}
                   onOpenLeafOdds={() => setLeafOddsOpen(true)}
+                  onOpenHistory={() => setHistoryOpen(true)}
                 />
               </div>
             </div>
@@ -152,6 +156,16 @@ export function App() {
         <LeafOddsDrawer
           open={leafOddsOpen}
           onClose={() => setLeafOddsOpen(false)}
+          wheelId={activeWheelId}
+          wheels={wheels}
+        />
+      )}
+
+      {/* Per-Wheel Spin History & Recent Pick Cooldown Drawer */}
+      {activeWheel && (
+        <SpinHistoryDrawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
           wheelId={activeWheelId}
           wheels={wheels}
         />

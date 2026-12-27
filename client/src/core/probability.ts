@@ -150,9 +150,7 @@ export function computeWheelAutoLeafCount(
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(wheelId);
 
-  let total = 0;
-  let hasCycle = false;
-  let hasBrokenLink = false;
+  const optionCounts: Array<{ option: WheelOption; res: AutoCountResult }> = [];
 
   for (const option of wheel.options) {
     if (
@@ -163,6 +161,20 @@ export function computeWheelAutoLeafCount(
       continue;
     }
     const res = computeOptionAutoCount(option, wheels, nextAncestors, memo);
+    optionCounts.push({ option, res });
+  }
+
+  const viableOptionIds = new Set(
+    optionCounts.filter((entry) => entry.res.count > 0).map((entry) => entry.option.id),
+  );
+  const cooledIds = computeActiveCooldownIds(wheel, viableOptionIds);
+
+  let total = 0;
+  let hasCycle = false;
+  let hasBrokenLink = false;
+
+  for (const { option, res } of optionCounts) {
+    if (cooledIds.has(option.id)) continue;
     total += res.count;
     if (res.hasCycle) hasCycle = true;
     if (res.hasBrokenLink) hasBrokenLink = true;
@@ -179,6 +191,40 @@ export function computeWheelAutoLeafCount(
 function sanitizeManualWeight(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return 0;
   return Math.min(raw, MAX_MANUAL_WEIGHT);
+}
+
+/**
+ * Returns the set of viable option IDs temporarily muted by the wheel's
+ * recent-pick cooldown setting. Always keeps at least 1 viable option active
+ * and never triggers while Elimination Mode is active.
+ */
+export function computeActiveCooldownIds(
+  wheel: Wheel,
+  viableOptionIds: ReadonlySet<string>,
+): Set<string> {
+  const limit = wheel.cooldownCount ?? 0;
+  if (
+    limit <= 0 ||
+    wheel.eliminationMode ||
+    viableOptionIds.size <= 1 ||
+    !wheel.recentSpins ||
+    wheel.recentSpins.length === 0
+  ) {
+    return new Set();
+  }
+
+  const cap = Math.min(Math.floor(limit), viableOptionIds.size - 1);
+  if (cap <= 0) return new Set();
+
+  const cooled = new Set<string>();
+  for (const record of wheel.recentSpins) {
+    if (record.eliminated) continue;
+    if (viableOptionIds.has(record.optionId) && !cooled.has(record.optionId)) {
+      cooled.add(record.optionId);
+      if (cooled.size >= cap) break;
+    }
+  }
+  return cooled;
 }
 
 /**
@@ -296,15 +342,34 @@ export function resolveWheelSlices(
     };
   });
 
-  const totalWeight = preliminary.reduce(
+  // Apply recent-pick cooldown safely (always leaves at least 1 viable option active)
+  const viableOptionIds = new Set(
+    preliminary.filter((e) => e.status === 'active').map((e) => e.option.id),
+  );
+  const cooledIds = computeActiveCooldownIds(wheel, viableOptionIds);
+  const afterCooldown = preliminary.map((entry) =>
+    cooledIds.has(entry.option.id)
+      ? {
+          ...entry,
+          effectiveWeight: 0,
+          status: 'cooldown' as SliceStatus,
+        }
+      : entry,
+  );
+
+  const totalWeight = afterCooldown.reduce(
     (sum, entry) => sum + (entry.status === 'active' ? entry.effectiveWeight : 0),
     0,
   );
+  const activeLogicalCount = afterCooldown.filter(
+    (entry) => entry.status === 'active' && entry.effectiveWeight > 0,
+  ).length;
 
   const TAU = Math.PI * 2;
   let runningWeight = 0;
+  let activeLogicalIdx = 0;
 
-  return preliminary.map((entry) => {
+  return afterCooldown.map((entry) => {
     if (entry.status !== 'active' || totalWeight <= 0) {
       return {
         ...entry,
@@ -319,9 +384,12 @@ export function resolveWheelSlices(
     runningWeight += entry.effectiveWeight;
     const endAngle = (runningWeight / totalWeight) * TAU;
     const probability = entry.effectiveWeight / totalWeight;
+    const logicalIndex = activeLogicalIdx++;
 
     return {
       ...entry,
+      logicalIndex,
+      logicalCount: activeLogicalCount,
       probability,
       percentage: probability * 100,
       startAngle,
@@ -659,8 +727,68 @@ export function expandRouletteSlices(
 }
 
 /**
+ * Generalizes staggered roulette pockets to ANY wheel by repeating the active
+ * options `repeatCount` times evenly around the rim while conserving exact
+ * mathematical weights and logical probabilities (even for unequal custom weights).
+ */
+export function expandStaggeredSlices(
+  logicalSlices: readonly ResolvedSlice[],
+  repeatCount: number,
+): ResolvedSlice[] {
+  const active = logicalSlices.filter(
+    (s) => s.status === 'active' && s.effectiveWeight > 0,
+  );
+  if (active.length <= 1) {
+    return [...logicalSlices];
+  }
+
+  const requested = Math.max(1, Math.min(12, Math.floor(repeatCount)));
+  // Cap total physical wedges at 96 so very large wheels stay readable and crisp
+  const maxRepeats = Math.max(1, Math.floor(96 / active.length));
+  const effectiveRepeat = Math.min(requested, maxRepeats);
+  if (effectiveRepeat <= 1) {
+    return [...logicalSlices];
+  }
+
+  const totalLogicalWeight = active.reduce((sum, s) => sum + s.effectiveWeight, 0);
+  if (totalLogicalWeight <= 0) return [...logicalSlices];
+
+  const TAU = Math.PI * 2;
+  const expanded: ResolvedSlice[] = [];
+  let runningWeight = 0;
+
+  for (let rep = 0; rep < effectiveRepeat; rep++) {
+    for (let i = 0; i < active.length; i++) {
+      const logical = active[i]!;
+      const pw = logical.effectiveWeight / effectiveRepeat;
+      const startAngle = (runningWeight / totalLogicalWeight) * TAU;
+      runningWeight += pw;
+      const endAngle = (runningWeight / totalLogicalWeight) * TAU;
+      const prob = pw / totalLogicalWeight;
+
+      expanded.push({
+        ...logical,
+        pocketKey: `${logical.option.id}::r${rep}`,
+        logicalIndex: logical.logicalIndex ?? i,
+        logicalCount: logical.logicalCount ?? active.length,
+        effectiveWeight: pw,
+        probability: prob,
+        percentage: prob * 100,
+        logicalProbability: logical.probability,
+        logicalPercentage: logical.percentage,
+        startAngle,
+        endAngle,
+      });
+    }
+  }
+
+  return expanded;
+}
+
+/**
  * Returns the visual/physical slices to render and spin for a wheel:
- * expands True Roulette wheels into staggered pockets while leaving standard wheels intact.
+ * expands True Roulette wheels (37/38 staggered pockets) and generalized
+ * staggered-pocket wheels (`staggerRepeat >= 2`) while leaving standard wheels intact.
  */
 export function resolveDisplaySlices(
   wheelId: string,
@@ -669,8 +797,14 @@ export function resolveDisplaySlices(
 ): ResolvedSlice[] {
   const logical = resolveWheelSlices(wheelId, wheels, ancestors);
   const wheel = wheels[wheelId];
-  if (!wheel?.rouletteStyle) return logical;
-  return expandRouletteSlices(logical, wheel.rouletteStyle);
+  if (!wheel) return logical;
+  if (wheel.rouletteStyle) {
+    return expandRouletteSlices(logical, wheel.rouletteStyle);
+  }
+  if (wheel.staggerRepeat && wheel.staggerRepeat >= 2) {
+    return expandStaggeredSlices(logical, wheel.staggerRepeat);
+  }
+  return logical;
 }
 
 export function formatPercentage(pct: number): string {

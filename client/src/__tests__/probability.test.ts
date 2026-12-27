@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectReachableWheelIds,
+  computeActiveCooldownIds,
   computeLeafOdds,
   computeWheelAutoLeafCount,
   cryptoShuffle,
   expandRouletteSlices,
+  expandStaggeredSlices,
   getSliceAtPointer,
   MAX_LEAF_ODDS,
   MAX_MANUAL_WEIGHT,
@@ -412,5 +414,108 @@ describe('True Roulette staggered pocket expansion', () => {
         activePockets[(i + 1) % activePockets.length]!.option.id,
       );
     }
+  });
+});
+
+describe('Generalized staggered pockets & recent-pick cooldown', () => {
+  it('repeats arbitrary weighted options around the wheel while conserving exact odds and logical color indices', () => {
+    const wheel: Wheel = {
+      ...makeWheel(
+        'w-stagger',
+        'Weighted Stagger',
+        [
+          { id: 'a', label: 'Alpha', kind: 'item', enabled: true, weightMode: 'manual', manualWeight: 50 },
+          { id: 'b', label: 'Beta', kind: 'item', enabled: true, weightMode: 'manual', manualWeight: 30 },
+          { id: 'c', label: 'Gamma', kind: 'item', enabled: true, weightMode: 'manual', manualWeight: 20 },
+        ],
+        false,
+      ),
+      staggerRepeat: 4,
+    };
+
+    const expanded = resolveDisplaySlices(wheel.id, { [wheel.id]: wheel });
+    expect(expanded).toHaveLength(12);
+    expect(new Set(expanded.map((p) => p.pocketKey)).size).toBe(12);
+    expect(expanded[0]!.startAngle).toBeCloseTo(0, 10);
+    expect(expanded[expanded.length - 1]!.endAngle).toBeCloseTo(Math.PI * 2, 10);
+
+    // Adjacent pockets never share an option & logicalIndex stays stable per option
+    for (let i = 0; i < expanded.length; i++) {
+      expect(expanded[i]!.option.id).not.toBe(expanded[(i + 1) % expanded.length]!.option.id);
+    }
+    const alphaPockets = expanded.filter((p) => p.option.id === 'a');
+    const betaPockets = expanded.filter((p) => p.option.id === 'b');
+    const gammaPockets = expanded.filter((p) => p.option.id === 'c');
+    expect(alphaPockets.every((p) => p.logicalIndex === 0)).toBe(true);
+    expect(betaPockets.every((p) => p.logicalIndex === 1)).toBe(true);
+    expect(gammaPockets.every((p) => p.logicalIndex === 2)).toBe(true);
+
+    expect(alphaPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(0.5, 10);
+    expect(betaPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(0.3, 10);
+    expect(gammaPockets.reduce((s, p) => s + p.probability, 0)).toBeCloseTo(0.2, 10);
+    expect(alphaPockets[0]!.logicalPercentage).toBeCloseTo(50, 10);
+
+    // Caps large wheels to at most 96 physical pockets
+    const huge = makeWheel(
+      'w-huge',
+      'Huge',
+      Array.from({ length: 30 }, (_, i) => ({
+        id: `o-${i}`,
+        label: `Item ${i}`,
+        kind: 'item' as const,
+        enabled: true,
+        weightMode: 'auto' as const,
+        manualWeight: 1,
+      })),
+    );
+    const hugeLogical = resolveWheelSlices(huge.id, { [huge.id]: huge });
+    const hugeExpanded = expandStaggeredSlices(hugeLogical, 6);
+    expect(hugeExpanded.length).toBeLessThanOrEqual(96);
+    expect(hugeExpanded.length).toBe(90); // 30 * 3
+  });
+
+  it('mutes the last N distinct recent winners safely while keeping at least 1 option active and pausing in Elimination Mode', () => {
+    const now = new Date().toISOString();
+    const wheel: Wheel = {
+      ...makeWheel('w-cd', 'Dinner', [
+        { id: 'o1', label: 'Pizza', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+        { id: 'o2', label: 'Sushi', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+        { id: 'o3', label: 'Tacos', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+      ]),
+      cooldownCount: 2,
+      recentSpins: [
+        { id: 's3', wheelId: 'w-cd', optionId: 'o1', optionLabel: 'Pizza', timestamp: now },
+        { id: 's2', wheelId: 'w-cd', optionId: 'o2', optionLabel: 'Sushi', eliminated: true, timestamp: now },
+        { id: 's1', wheelId: 'w-cd', optionId: 'o3', optionLabel: 'Tacos', timestamp: now },
+      ],
+    };
+
+    // Eliminated records are ignored by cooldown -> o1 and o3 muted, o2 stays active (100%)
+    const slices = resolveWheelSlices(wheel.id, { [wheel.id]: wheel });
+    expect(slices.find((s) => s.option.id === 'o1')!.status).toBe('cooldown');
+    expect(slices.find((s) => s.option.id === 'o2')!.status).toBe('active');
+    expect(slices.find((s) => s.option.id === 'o2')!.probability).toBeCloseTo(1, 10);
+    expect(slices.find((s) => s.option.id === 'o3')!.status).toBe('cooldown');
+    expect(computeWheelAutoLeafCount(wheel.id, { [wheel.id]: wheel }).count).toBe(1);
+
+    // Even if cooldownCount >= enabled count, at least 1 option always remains active
+    const overCooled: Wheel = {
+      ...wheel,
+      cooldownCount: 5,
+      recentSpins: [
+        { id: 's3', wheelId: 'w-cd', optionId: 'o1', optionLabel: 'Pizza', timestamp: now },
+        { id: 's2', wheelId: 'w-cd', optionId: 'o2', optionLabel: 'Sushi', timestamp: now },
+        { id: 's1', wheelId: 'w-cd', optionId: 'o3', optionLabel: 'Tacos', timestamp: now },
+      ],
+    };
+    const activeAfterOver = resolveWheelSlices(overCooled.id, { [overCooled.id]: overCooled }).filter(
+      (s) => s.status === 'active',
+    );
+    expect(activeAfterOver).toHaveLength(1);
+    expect(activeAfterOver[0]!.option.id).toBe('o3');
+
+    // Cooldown automatically pauses in Elimination Mode
+    const elimWheel: Wheel = { ...wheel, eliminationMode: true };
+    expect(computeActiveCooldownIds(elimWheel, new Set(['o1', 'o2', 'o3'])).size).toBe(0);
   });
 });

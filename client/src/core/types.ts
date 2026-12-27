@@ -37,6 +37,18 @@ export type NavDestination = 'spin' | 'coin' | 'library';
 
 export type RouletteStyle = 'european' | 'american';
 
+export type WheelCreationType = 'standard' | 'elimination' | 'roulette';
+
+export interface SpinRecord {
+  id: string;
+  wheelId: string;
+  optionId: string;
+  optionLabel: string;
+  pathLabels?: string[];
+  eliminated?: boolean;
+  timestamp: string;
+}
+
 export interface WheelOption {
   id: string;
   label: string;
@@ -54,6 +66,11 @@ export interface Wheel {
   description?: string;
   favorite?: boolean;
   rouletteStyle?: RouletteStyle;
+  staggerRepeat?: number;
+  eliminationMode?: boolean;
+  mysteryMode?: boolean;
+  cooldownCount?: number;
+  recentSpins?: SpinRecord[];
   autoNormalize: boolean;
   skin?: WheelSkinId;
   paletteId?: SlicePaletteId;
@@ -101,6 +118,7 @@ export interface WorkspaceData {
 export type SliceStatus =
   | 'active'
   | 'disabled'
+  | 'cooldown'
   | 'empty-subwheel'
   | 'cycle'
   | 'missing-subwheel';
@@ -108,6 +126,8 @@ export type SliceStatus =
 export interface ResolvedSlice {
   option: WheelOption;
   pocketKey?: string;
+  logicalIndex?: number;
+  logicalCount?: number;
   effectiveWeight: number;
   autoWeight: number;
   leafCount: number;

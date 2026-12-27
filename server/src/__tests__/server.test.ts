@@ -198,6 +198,45 @@ describe('workspaceDataSchema validation', () => {
     expect(workspaceDataSchema.safeParse(wsBad).success).toBe(false);
   });
 
+  it('validates staggerRepeat, eliminationMode, mysteryMode, cooldownCount, and recentSpins', () => {
+    const ws = makeValidStarterWorkspace();
+    ws.wheels['wheel-dinner']!.staggerRepeat = 4;
+    ws.wheels['wheel-dinner']!.eliminationMode = true;
+    ws.wheels['wheel-dinner']!.mysteryMode = true;
+    ws.wheels['wheel-dinner']!.cooldownCount = 2;
+    ws.wheels['wheel-dinner']!.recentSpins = [
+      {
+        id: 'spin-1',
+        wheelId: 'wheel-dinner',
+        optionId: 'opt-1',
+        optionLabel: 'Ramen',
+        pathLabels: ['Asian Food', 'Ramen'],
+        timestamp: new Date().toISOString(),
+      },
+    ];
+    expect(workspaceDataSchema.safeParse(ws).success).toBe(true);
+
+    const badStagger = makeValidStarterWorkspace();
+    badStagger.wheels['wheel-dinner']!.staggerRepeat = 1;
+    expect(workspaceDataSchema.safeParse(badStagger).success).toBe(false);
+
+    const badCooldown = makeValidStarterWorkspace();
+    badCooldown.wheels['wheel-dinner']!.cooldownCount = 9;
+    expect(workspaceDataSchema.safeParse(badCooldown).success).toBe(false);
+
+    const badSpinLabel = makeValidStarterWorkspace();
+    badSpinLabel.wheels['wheel-dinner']!.recentSpins = [
+      {
+        id: 'spin-bad',
+        wheelId: 'wheel-dinner',
+        optionId: 'opt-1',
+        optionLabel: 'Bad\u0000Label',
+        timestamp: new Date().toISOString(),
+      },
+    ];
+    expect(workspaceDataSchema.safeParse(badSpinLabel).success).toBe(false);
+  });
+
   it('rejects more than 200 wheels', () => {
     const ws = makeValidStarterWorkspace();
     const baseWheel = ws.wheels['wheel-asian']!;

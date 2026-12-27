@@ -34,6 +34,8 @@ export interface WheelCanvasViewProps {
   isSpinning: boolean;
   spinCommand: SpinCommand | null;
   highlightedSliceId?: string | null;
+  mysteryMode?: boolean;
+  revealedOptionId?: string | null;
   wheelTitle: string;
   onSpinComplete: (winner: ResolvedSlice, commandId: number) => void;
   onRequestSpin: () => void;
@@ -65,6 +67,8 @@ export function WheelCanvasView({
   isSpinning,
   spinCommand,
   highlightedSliceId = null,
+  mysteryMode = false,
+  revealedOptionId = null,
   wheelTitle,
   onSpinComplete,
   onRequestSpin,
@@ -116,6 +120,8 @@ export function WheelCanvasView({
     soundVolume,
     hapticsEnabled,
     highlightedSliceId,
+    mysteryMode,
+    revealedOptionId,
     reducedMotion,
     cssSize,
     onSpinComplete,
@@ -132,6 +138,8 @@ export function WheelCanvasView({
     soundVolume,
     hapticsEnabled,
     highlightedSliceId,
+    mysteryMode,
+    revealedOptionId,
     reducedMotion,
     cssSize,
     onSpinComplete,
@@ -243,6 +251,8 @@ export function WheelCanvasView({
       highlightedSliceId: effectiveHighlightId,
       highlightFade,
       reducedMotion: p.reducedMotion,
+      mysteryMode: p.mysteryMode,
+      revealedOptionId: p.revealedOptionId,
     });
   }, []);
 
@@ -474,6 +484,8 @@ export function WheelCanvasView({
     customAccent,
     cssSize,
     highlightedSliceId,
+    mysteryMode,
+    revealedOptionId,
     reducedMotion,
     drawFrame,
     ensureLoopRunning,
@@ -493,7 +505,11 @@ export function WheelCanvasView({
         ref={canvasRef}
         onClick={handleCanvasClick}
         role="img"
-        aria-label={`${wheelTitle} wheel with ${activeSlices.length} active option${activeSlices.length === 1 ? '' : 's'}`}
+        aria-label={
+          mysteryMode
+            ? `${wheelTitle} mystery wheel with ${activeSlices.length} hidden slice${activeSlices.length === 1 ? '' : 's'}`
+            : `${wheelTitle} wheel with ${activeSlices.length} active option${activeSlices.length === 1 ? '' : 's'}`
+        }
         style={{ width: cssSize, height: cssSize }}
         className={`mx-auto block rounded-full ${
           disabled || isSpinning || activeSlices.length === 0

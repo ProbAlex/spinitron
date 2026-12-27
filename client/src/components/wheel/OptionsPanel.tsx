@@ -4,17 +4,21 @@ import {
   ArrowDown,
   ArrowDownAZ,
   ArrowUp,
+  Check,
   ClipboardPaste,
+  Clock,
   CornerDownRight,
   Disc3,
   ExternalLink,
   Eye,
   EyeOff,
+  Flame,
   GitBranch,
   GripVertical,
   Link2,
   Link2Off,
   Minus,
+  PackagePlus,
   Palette,
   Plus,
   RotateCcw,
@@ -134,9 +138,13 @@ export function OptionsPanel({
   const sortOptions = useSpinitronStore((s) => s.sortOptions);
   const toggleAutoNormalize = useSpinitronStore((s) => s.toggleAutoNormalize);
   const setWheelRouletteStyle = useSpinitronStore((s) => s.setWheelRouletteStyle);
+  const setWheelStaggerRepeat = useSpinitronStore((s) => s.setWheelStaggerRepeat);
+  const setWheelEliminationMode = useSpinitronStore((s) => s.setWheelEliminationMode);
+  const setWheelMysteryMode = useSpinitronStore((s) => s.setWheelMysteryMode);
   const resetWeightsToAuto = useSpinitronStore((s) => s.resetWeightsToAuto);
   const harmonizeSliceColors = useSpinitronStore((s) => s.harmonizeSliceColors);
   const createAndLinkSubWheel = useSpinitronStore((s) => s.createAndLinkSubWheel);
+  const extractOptionsToSubWheel = useSpinitronStore((s) => s.extractOptionsToSubWheel);
 
   const paletteId = wheel?.paletteId ?? defaultPalette;
   const themeSwatches = useMemo(() => {
@@ -175,6 +183,11 @@ export function OptionsPanel({
   const [quickLinkOpen, setQuickLinkOpen] = useState(false);
   const [quickNewSubTitle, setQuickNewSubTitle] = useState('');
 
+  // Inline "Extract to Sub-Wheel" multi-select mode
+  const [extractMode, setExtractMode] = useState(false);
+  const [extractSelectedIds, setExtractSelectedIds] = useState<string[]>([]);
+  const [extractTitle, setExtractTitle] = useState('');
+
   // Inline popovers per option row
   const [colorPickerOptionId, setColorPickerOptionId] = useState<string | null>(null);
   const [linkPickerOptionId, setLinkPickerOptionId] = useState<string | null>(null);
@@ -190,6 +203,9 @@ export function OptionsPanel({
     setColorPickerOptionId(null);
     setLinkPickerOptionId(null);
     setQuickLinkOpen(false);
+    setExtractMode(false);
+    setExtractSelectedIds([]);
+    setExtractTitle('');
   }, [wheelId]);
 
   useEffect(() => {
@@ -197,6 +213,7 @@ export function OptionsPanel({
       setColorPickerOptionId(null);
       setLinkPickerOptionId(null);
       setQuickLinkOpen(false);
+      setExtractMode(false);
     }
   }, [isWheelSpinning]);
 
@@ -215,6 +232,9 @@ export function OptionsPanel({
   if (!wheel) return null;
 
   const activeCount = resolvedSlices.filter((s) => s.status === 'active').length;
+  const validExtractIds = extractSelectedIds.filter((id) =>
+    wheel.options.some((o) => o.id === id),
+  );
 
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -377,103 +397,6 @@ export function OptionsPanel({
         )}
       </div>
 
-      {/* True Roulette staggered pocket layout controls (shown on True Roulette wheels) */}
-      {wheel.rouletteStyle && (
-        <div
-          className="space-y-2 rounded-xl border p-2.5 shrink-0"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-strong)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="inline-flex items-center gap-1.5 text-xs font-semibold"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              <Disc3 className="h-3.5 w-3.5" style={{ color: 'var(--accent-ink)' }} />
-              True Roulette Layout
-            </span>
-            <span
-              className="font-mono-num text-[11px]"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {wheel.rouletteStyle === 'american' ? '38 pockets' : '37 pockets'}
-            </span>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Roulette pocket layout"
-            className="grid grid-cols-3 rounded-lg border p-0.5 gap-0.5"
-            style={{
-              backgroundColor: 'var(--bg-base)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              disabled={isWheelSpinning}
-              aria-pressed={wheel.rouletteStyle === 'european'}
-              onClick={() => setWheelRouletteStyle(wheelId, 'european')}
-              className="pressable rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-              style={{
-                backgroundColor:
-                  wheel.rouletteStyle === 'european'
-                    ? 'var(--bg-surface-elevated)'
-                    : 'transparent',
-                color:
-                  wheel.rouletteStyle === 'european'
-                    ? 'var(--text-primary)'
-                    : 'var(--text-muted)',
-                border:
-                  wheel.rouletteStyle === 'european'
-                    ? '1px solid var(--border-strong)'
-                    : '1px solid transparent',
-              }}
-            >
-              Single 0 (37)
-            </button>
-            <button
-              type="button"
-              disabled={isWheelSpinning}
-              aria-pressed={wheel.rouletteStyle === 'american'}
-              onClick={() => setWheelRouletteStyle(wheelId, 'american')}
-              className="pressable rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-              style={{
-                backgroundColor:
-                  wheel.rouletteStyle === 'american'
-                    ? 'var(--bg-surface-elevated)'
-                    : 'transparent',
-                color:
-                  wheel.rouletteStyle === 'american'
-                    ? 'var(--text-primary)'
-                    : 'var(--text-muted)',
-                border:
-                  wheel.rouletteStyle === 'american'
-                    ? '1px solid var(--border-strong)'
-                    : '1px solid transparent',
-              }}
-            >
-              Double 00 (38)
-            </button>
-            <button
-              type="button"
-              disabled={isWheelSpinning}
-              aria-pressed={false}
-              onClick={() => setWheelRouletteStyle(wheelId, undefined)}
-              className="pressable rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-              style={{
-                color: 'var(--text-secondary)',
-                border: '1px solid transparent',
-              }}
-            >
-              Standard
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Mode segmented binary switch: Auto-Normalize vs Custom Weights */}
       <div className="space-y-2 shrink-0">
         <div
@@ -554,7 +477,10 @@ export function OptionsPanel({
           <button
             type="button"
             disabled={isWheelSpinning}
-            onClick={() => setQuickLinkOpen((o) => !o)}
+            onClick={() => {
+              setExtractMode(false);
+              setQuickLinkOpen((o) => !o);
+            }}
             aria-expanded={quickLinkOpen}
             className="pressable surface-hover inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             style={{
@@ -566,7 +492,107 @@ export function OptionsPanel({
             <GitBranch className="h-3.5 w-3.5" style={{ color: 'var(--metal-mid)' }} />
             Link Sub-Wheel
           </button>
+
+          <button
+            type="button"
+            disabled={isWheelSpinning || wheel.options.length < 2}
+            onClick={() => {
+              setQuickLinkOpen(false);
+              setExtractMode((prev) => {
+                if (prev) {
+                  setExtractSelectedIds([]);
+                  setExtractTitle('');
+                }
+                return !prev;
+              });
+            }}
+            aria-expanded={extractMode}
+            title="Select options and bundle them into a new linked sub-wheel"
+            className="pressable surface-hover inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            style={{
+              backgroundColor: extractMode ? 'var(--accent-soft)' : 'var(--bg-surface-elevated)',
+              borderColor: extractMode ? 'var(--border-strong)' : 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <PackagePlus className="h-3.5 w-3.5" style={{ color: 'var(--metal-mid)' }} />
+            Extract
+          </button>
         </div>
+
+        {/* Inline "Extract to Sub-Wheel" selection bar */}
+        {extractMode && !isWheelSpinning && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (validExtractIds.length === 0) return;
+              const title = extractTitle.trim() || 'Sub-Wheel';
+              extractOptionsToSubWheel(wheelId, validExtractIds, title);
+              setExtractMode(false);
+              setExtractSelectedIds([]);
+              setExtractTitle('');
+            }}
+            className="rounded-2xl border p-3 space-y-2"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Extract to Sub-Wheel
+              </span>
+              <span className="font-mono-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {validExtractIds.length} selected
+              </span>
+            </div>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Pick options below to move into a new linked sub-wheel with auto-normalized odds.
+            </p>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={extractTitle}
+                onChange={(e) => setExtractTitle(e.target.value)}
+                placeholder="New sub-wheel name..."
+                aria-label="Extracted sub-wheel name"
+                maxLength={120}
+                className="flex-1 min-w-0 rounded-xl border px-3 py-1.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-base)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={validExtractIds.length === 0}
+                className="pressable accent-hover inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--text-on-accent)',
+                }}
+              >
+                Extract ({validExtractIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExtractMode(false);
+                  setExtractSelectedIds([]);
+                  setExtractTitle('');
+                }}
+                className="pressable surface-hover rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Inline quick "+ Link Sub-Wheel" drawer */}
         {quickLinkOpen && !isWheelSpinning && (
@@ -696,6 +722,8 @@ export function OptionsPanel({
             const colorOpen = colorPickerOptionId === opt.id;
             const linkOpen = linkPickerOptionId === opt.id;
             const weightControlsDisabled = isWheelSpinning || slice.status !== 'active';
+            const isExtractSelected = extractSelectedIds.includes(opt.id);
+            const isCooldown = slice.status === 'cooldown';
 
             return (
               <div
@@ -730,48 +758,76 @@ export function OptionsPanel({
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor:
-                    dragOverIndex === index
+                    dragOverIndex === index || (extractMode && isExtractSelected)
                       ? 'var(--accent-soft)'
-                      : !opt.enabled
+                      : !opt.enabled || isCooldown
                         ? 'var(--bg-base)'
                         : 'transparent',
-                  opacity: opt.enabled ? 1 : 0.62,
+                  opacity: opt.enabled && !isCooldown ? 1 : 0.65,
                 }}
               >
-                {/* Clean 2-line responsive row: Line 1 = reorder + swatch + full label + %; Line 2 = meta/link badge + actions */}
+                {/* Clean 2-line responsive row: Line 1 = reorder/select + swatch + full label + %; Line 2 = meta/link badge + actions */}
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  {/* Drag grip + ALWAYS-AVAILABLE accessible up/down reorder buttons */}
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <GripVertical
-                      className="h-3.5 w-3.5 cursor-grab hidden sm:block shrink-0"
-                      style={{ color: 'var(--text-muted)' }}
-                      aria-hidden="true"
-                    />
-                    <div className="flex flex-col">
-                      <button
-                        type="button"
-                        disabled={isWheelSpinning || index === 0}
-                        onClick={() => reorderOptions(wheelId, index, index - 1)}
-                        aria-label={`Move ${opt.label} up`}
-                        title="Move up"
-                        className="pressable surface-hover inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-md disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                  {extractMode ? (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isExtractSelected}
+                      aria-label={`Select ${opt.label} to extract`}
+                      onClick={() =>
+                        setExtractSelectedIds((prev) =>
+                          prev.includes(opt.id)
+                            ? prev.filter((id) => id !== opt.id)
+                            : [...prev, opt.id],
+                        )
+                      }
+                      className="pressable inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border cursor-pointer"
+                      style={{
+                        backgroundColor: isExtractSelected
+                          ? 'var(--accent)'
+                          : 'var(--bg-base)',
+                        borderColor: isExtractSelected
+                          ? 'var(--accent)'
+                          : 'var(--border-strong)',
+                        color: 'var(--text-on-accent)',
+                      }}
+                    >
+                      {isExtractSelected && <Check className="h-3.5 w-3.5" />}
+                    </button>
+                  ) : (
+                    /* Drag grip + ALWAYS-AVAILABLE accessible up/down reorder buttons */
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <GripVertical
+                        className="h-3.5 w-3.5 cursor-grab hidden sm:block shrink-0"
                         style={{ color: 'var(--text-muted)' }}
-                      >
-                        <ArrowUp className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isWheelSpinning || index === resolvedSlices.length - 1}
-                        onClick={() => reorderOptions(wheelId, index, index + 1)}
-                        aria-label={`Move ${opt.label} down`}
-                        title="Move down"
-                        className="pressable surface-hover inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-md disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        <ArrowDown className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                      </button>
+                        aria-hidden="true"
+                      />
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          disabled={isWheelSpinning || index === 0}
+                          onClick={() => reorderOptions(wheelId, index, index - 1)}
+                          aria-label={`Move ${opt.label} up`}
+                          title="Move up"
+                          className="pressable surface-hover inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-md disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <ArrowUp className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isWheelSpinning || index === resolvedSlices.length - 1}
+                          onClick={() => reorderOptions(wheelId, index, index + 1)}
+                          aria-label={`Move ${opt.label} down`}
+                          title="Move down"
+                          className="pressable surface-hover inline-flex h-7 w-7 sm:h-6 sm:w-6 items-center justify-center rounded-md disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <ArrowDown className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Color swatch button */}
                   <button
@@ -862,6 +918,19 @@ export function OptionsPanel({
                           ? `Wt ${opt.manualWeight}`
                           : `Auto · ${slice.autoWeight}`}
                     </span>
+
+                    {isCooldown && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent-ink)',
+                        }}
+                      >
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span>Cooldown</span>
+                      </span>
+                    )}
 
                     {hasWarning && (
                       <span
@@ -1195,44 +1264,54 @@ export function OptionsPanel({
         )}
       </div>
 
-      {/* Compact wheel settings footer */}
+      {/* Configure Wheel footer (modes, stagger/roulette, mystery, spin duration) */}
       <div
-        className="rounded-2xl border p-3 space-y-3 shrink-0"
+        aria-label="Configure wheel"
+        className="rounded-2xl border p-3 space-y-2.5 shrink-0"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* Quick utility actions */}
+        {/* Header + quick utilities */}
         <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className="text-xs font-semibold mr-1"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            Configure Wheel
+          </span>
+
           <button
             type="button"
             disabled={isWheelSpinning}
             onClick={() => harmonizeSliceColors(wheelId)}
-            className="pressable surface-hover inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            title="Apply harmonious slice colors from current palette"
+            className="pressable surface-hover inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
           >
-            <Palette className="h-3.5 w-3.5" />
-            Harmonize Colors
+            <Palette className="h-3 w-3" />
+            Harmonize
           </button>
 
           <button
             type="button"
             disabled={isWheelSpinning}
             onClick={() => resetWeightsToAuto(wheelId)}
-            className="pressable surface-hover inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            title="Reset all option weights back to auto"
+            className="pressable surface-hover inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Weights
+            <RotateCcw className="h-3 w-3" />
+            Reset Wt
           </button>
 
           <span
@@ -1243,49 +1322,253 @@ export function OptionsPanel({
           </span>
         </div>
 
-        {/* Remove Winner toggle + Spin duration slider */}
+        {/* 3 Wheel Mode Toggles: Elimination, Staggered Pockets, Mystery Mode */}
+        {(() => {
+          const isStaggered =
+            Boolean(wheel.rouletteStyle) ||
+            Boolean(wheel.staggerRepeat && wheel.staggerRepeat >= 2);
+          return (
+            <div className="space-y-2">
+              <div
+                role="group"
+                aria-label="Wheel behavior modes"
+                className="grid grid-cols-3 gap-1.5"
+              >
+                <button
+                  type="button"
+                  disabled={isWheelSpinning}
+                  aria-pressed={Boolean(wheel.eliminationMode)}
+                  onClick={() =>
+                    setWheelEliminationMode(wheelId, !wheel.eliminationMode)
+                  }
+                  title="Knock out landed slices each round until 1 survivor remains"
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-45"
+                  style={{
+                    backgroundColor: wheel.eliminationMode
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: wheel.eliminationMode
+                      ? 'var(--border-strong)'
+                      : 'var(--border-subtle)',
+                    color: wheel.eliminationMode
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                  }}
+                >
+                  <Flame
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{
+                      color: wheel.eliminationMode
+                        ? 'var(--accent-ink)'
+                        : 'var(--text-muted)',
+                    }}
+                  />
+                  <span>Elimination</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isWheelSpinning}
+                  aria-pressed={isStaggered}
+                  onClick={() => {
+                    if (isStaggered) {
+                      setWheelStaggerRepeat(wheelId, undefined);
+                    } else {
+                      setWheelStaggerRepeat(wheelId, 4);
+                    }
+                  }}
+                  title="Distribute options into staggered pockets around the rim (generalized roulette)"
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-45"
+                  style={{
+                    backgroundColor: isStaggered
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: isStaggered
+                      ? 'var(--border-strong)'
+                      : 'var(--border-subtle)',
+                    color: isStaggered
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                  }}
+                >
+                  <Disc3
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{
+                      color: isStaggered
+                        ? 'var(--accent-ink)'
+                        : 'var(--text-muted)',
+                    }}
+                  />
+                  <span>Stagger</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isWheelSpinning}
+                  aria-pressed={Boolean(wheel.mysteryMode)}
+                  onClick={() => setWheelMysteryMode(wheelId, !wheel.mysteryMode)}
+                  title="Hide slice labels as ? until the wheel stops"
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-45"
+                  style={{
+                    backgroundColor: wheel.mysteryMode
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: wheel.mysteryMode
+                      ? 'var(--border-strong)'
+                      : 'var(--border-subtle)',
+                    color: wheel.mysteryMode
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                  }}
+                >
+                  <EyeOff
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{
+                      color: wheel.mysteryMode
+                        ? 'var(--accent-ink)'
+                        : 'var(--text-muted)',
+                    }}
+                  />
+                  <span>Mystery</span>
+                </button>
+              </div>
+
+              {/* Staggered Pocket Pattern Selector (appears whenever Stagger / Roulette is ON) */}
+              {isStaggered && (
+                <div
+                  role="group"
+                  aria-label="Staggered pocket pattern"
+                  className="grid grid-cols-6 rounded-xl border p-0.5 gap-0.5"
+                  style={{
+                    backgroundColor: 'var(--bg-base)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {([2, 3, 4, 6] as const).map((rep) => {
+                    const active = !wheel.rouletteStyle && wheel.staggerRepeat === rep;
+                    return (
+                      <button
+                        key={rep}
+                        type="button"
+                        disabled={isWheelSpinning}
+                        aria-pressed={active}
+                        onClick={() => setWheelStaggerRepeat(wheelId, rep)}
+                        className="pressable rounded-lg px-1 py-1 font-mono-num text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--bg-surface-elevated)'
+                            : 'transparent',
+                          color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                          border: active
+                            ? '1px solid var(--border-strong)'
+                            : '1px solid transparent',
+                        }}
+                      >
+                        {rep}x
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    disabled={isWheelSpinning}
+                    aria-pressed={wheel.rouletteStyle === 'european'}
+                    aria-label="Single Zero (37 pockets)"
+                    onClick={() => setWheelRouletteStyle(wheelId, 'european')}
+                    title="Single Zero (37 pockets)"
+                    className="pressable rounded-lg px-1 py-1 font-mono-num text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    style={{
+                      backgroundColor:
+                        wheel.rouletteStyle === 'european'
+                          ? 'var(--bg-surface-elevated)'
+                          : 'transparent',
+                      color:
+                        wheel.rouletteStyle === 'european'
+                          ? 'var(--text-primary)'
+                          : 'var(--text-muted)',
+                      border:
+                        wheel.rouletteStyle === 'european'
+                          ? '1px solid var(--border-strong)'
+                          : '1px solid transparent',
+                    }}
+                  >
+                    0 (37)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isWheelSpinning}
+                    aria-pressed={wheel.rouletteStyle === 'american'}
+                    aria-label="Double Zero (38 pockets)"
+                    onClick={() => setWheelRouletteStyle(wheelId, 'american')}
+                    title="Double Zero (38 pockets)"
+                    className="pressable rounded-lg px-1 py-1 font-mono-num text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                    style={{
+                      backgroundColor:
+                        wheel.rouletteStyle === 'american'
+                          ? 'var(--bg-surface-elevated)'
+                          : 'transparent',
+                      color:
+                        wheel.rouletteStyle === 'american'
+                          ? 'var(--text-primary)'
+                          : 'var(--text-muted)',
+                      border:
+                        wheel.rouletteStyle === 'american'
+                          ? '1px solid var(--border-strong)'
+                          : '1px solid transparent',
+                    }}
+                  >
+                    00 (38)
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Remove Winner toggle (when not in Elimination Mode) + Spin duration slider */}
         <div
-          className="flex flex-col gap-2.5 pt-1"
+          className="flex flex-col gap-2 pt-1.5"
           style={{ borderTop: '1px solid var(--border-subtle)' }}
         >
-          <div className="flex items-center justify-between gap-3 select-none">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Remove winner after spin
-            </span>
-            <button
-              type="button"
-              role="switch"
-              disabled={isWheelSpinning}
-              aria-checked={wheel.removeWinnerAfterSpin}
-              aria-label="Remove winner after spin"
-              onClick={() =>
-                updateWheel(wheelId, {
-                  removeWinnerAfterSpin: !wheel.removeWinnerAfterSpin,
-                })
-              }
-              className="pressable relative inline-flex h-6 w-11 items-center rounded-full border p-0.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-              style={{
-                backgroundColor: wheel.removeWinnerAfterSpin
-                  ? 'var(--accent)'
-                  : 'var(--bg-surface-elevated)',
-                borderColor: wheel.removeWinnerAfterSpin
-                  ? 'var(--accent)'
-                  : 'var(--border-strong)',
-              }}
-            >
-              <span
-                className="inline-block h-4 w-4 rounded-full transition-transform duration-150"
+          {!wheel.eliminationMode && (
+            <div className="flex items-center justify-between gap-3 select-none">
+              <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Remove winner after spin
+              </span>
+              <button
+                type="button"
+                role="switch"
+                disabled={isWheelSpinning}
+                aria-checked={wheel.removeWinnerAfterSpin}
+                aria-label="Remove winner after spin"
+                onClick={() =>
+                  updateWheel(wheelId, {
+                    removeWinnerAfterSpin: !wheel.removeWinnerAfterSpin,
+                  })
+                }
+                className="pressable relative inline-flex h-6 w-11 items-center rounded-full border p-0.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 style={{
                   backgroundColor: wheel.removeWinnerAfterSpin
-                    ? 'var(--text-on-accent)'
-                    : 'var(--text-secondary)',
-                  transform: wheel.removeWinnerAfterSpin
-                    ? 'translateX(20px)'
-                    : 'translateX(0px)',
+                    ? 'var(--accent)'
+                    : 'var(--bg-surface-elevated)',
+                  borderColor: wheel.removeWinnerAfterSpin
+                    ? 'var(--accent)'
+                    : 'var(--border-strong)',
                 }}
-              />
-            </button>
-          </div>
+              >
+                <span
+                  className="inline-block h-4 w-4 rounded-full transition-transform duration-150"
+                  style={{
+                    backgroundColor: wheel.removeWinnerAfterSpin
+                      ? 'var(--text-on-accent)'
+                      : 'var(--text-secondary)',
+                    transform: wheel.removeWinnerAfterSpin
+                      ? 'translateX(20px)'
+                      : 'translateX(0px)',
+                  }}
+                />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <label

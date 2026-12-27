@@ -7,6 +7,7 @@ import type {
   NavDestination,
   RouletteStyle,
   SlicePaletteId,
+  SpinRecord,
   ThemeId,
   Wheel,
   WheelOption,
@@ -14,6 +15,7 @@ import type {
   WorkspaceData,
   WorkspacePreferences,
 } from '../core/types';
+import type { WheelTemplate } from '../core/templates';
 import { createStarterWorkspace } from '../core/starterData';
 import { applyThemeToDocument, resolveSliceColor } from '../core/themes';
 import { cryptoShuffle, wouldCreateCycle } from '../core/probability';
@@ -72,8 +74,20 @@ interface SpinitronState {
   // Wheel CRUD
   setActiveWheel: (wheelId: string) => void;
   createWheel: (title: string, initialOptions?: WheelOption[]) => string;
+  createEliminationWheel: (title?: string, initialOptions?: WheelOption[]) => string;
   createRouletteWheel: (title?: string, style?: RouletteStyle) => string;
+  createWheelFromTemplate: (template: WheelTemplate) => string;
   setWheelRouletteStyle: (wheelId: string, style: RouletteStyle | undefined) => void;
+  setWheelStaggerRepeat: (wheelId: string, repeat: number | undefined) => void;
+  setWheelEliminationMode: (wheelId: string, enabled: boolean) => void;
+  setWheelMysteryMode: (wheelId: string, enabled: boolean) => void;
+  setWheelCooldownCount: (wheelId: string, count: number) => void;
+  recordWheelSpin: (
+    wheelId: string,
+    record: Omit<SpinRecord, 'id' | 'wheelId' | 'timestamp'>,
+  ) => void;
+  clearWheelSpinHistory: (wheelId: string) => void;
+  enableAllOptions: (wheelId: string) => void;
   duplicateWheel: (wheelId: string) => string | null;
   deleteWheel: (wheelId: string) => void;
   updateWheel: (wheelId: string, patch: Partial<Omit<Wheel, 'id' | 'options'>>) => void;
@@ -98,6 +112,11 @@ interface SpinitronState {
   clearSliceCustomColors: (wheelId: string) => void;
   harmonizeSliceColors: (wheelId: string) => void;
   createAndLinkSubWheel: (parentWheelId: string, title: string, existingOptionId?: string) => string | null;
+  extractOptionsToSubWheel: (
+    parentWheelId: string,
+    optionIds: readonly string[],
+    subWheelTitle: string,
+  ) => string | null;
 
   // Import & backup
   importWheels: (wheels: Wheel[], mode?: 'merge' | 'replace') => void;
@@ -217,6 +236,10 @@ function areWheelsStructurallyEqual(a: Wheel, b: Wheel): boolean {
     (a.description ?? '') !== (b.description ?? '') ||
     Boolean(a.favorite) !== Boolean(b.favorite) ||
     (a.rouletteStyle ?? '') !== (b.rouletteStyle ?? '') ||
+    (a.staggerRepeat ?? 0) !== (b.staggerRepeat ?? 0) ||
+    Boolean(a.eliminationMode) !== Boolean(b.eliminationMode) ||
+    Boolean(a.mysteryMode) !== Boolean(b.mysteryMode) ||
+    (a.cooldownCount ?? 0) !== (b.cooldownCount ?? 0) ||
     a.autoNormalize !== b.autoNormalize ||
     (a.skin ?? '') !== (b.skin ?? '') ||
     (a.paletteId ?? '') !== (b.paletteId ?? '') ||
@@ -600,6 +623,49 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
       return id;
     },
 
+    createEliminationWheel: (title, initialOptions) => {
+      const id = makeId('wheel');
+      const now = new Date().toISOString();
+      const cleanTitle = (title ?? '').trim().slice(0, 120) || 'Elimination';
+      const options: WheelOption[] =
+        initialOptions && initialOptions.length > 0
+          ? initialOptions
+          : [
+              { id: makeId('opt'), label: 'Contender 1', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+              { id: makeId('opt'), label: 'Contender 2', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+              { id: makeId('opt'), label: 'Contender 3', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+              { id: makeId('opt'), label: 'Contender 4', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+              { id: makeId('opt'), label: 'Contender 5', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+              { id: makeId('opt'), label: 'Contender 6', kind: 'item', enabled: true, weightMode: 'auto', manualWeight: 1 },
+            ];
+      const wheel: Wheel = {
+        id,
+        title: cleanTitle,
+        description: 'Elimination wheel (last survivor wins)',
+        eliminationMode: true,
+        autoNormalize: true,
+        spinDurationSec: 4.5,
+        removeWinnerAfterSpin: false,
+        options,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitWorkspace(
+        (prev) => ({
+          ...prev,
+          activeWheelId: id,
+          wheels: { ...prev.wheels, [id]: wheel },
+          wheelOrder: [id, ...prev.wheelOrder],
+        }),
+        { recordUndo: true },
+      );
+      get().pushToast(`Created elimination wheel "${cleanTitle}"`, {
+        variant: 'success',
+        canUndo: true,
+      });
+      return id;
+    },
+
     createRouletteWheel: (title, style = 'european') => {
       const id = makeId('wheel');
       const now = new Date().toISOString();
@@ -692,6 +758,7 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
           };
           if (style) {
             updated.rouletteStyle = style;
+            delete updated.staggerRepeat;
           } else {
             delete updated.rouletteStyle;
           }
@@ -700,6 +767,225 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
             wheels: {
               ...prev.wheels,
               [wheelId]: updated,
+            },
+          };
+        },
+        { recordUndo: true },
+      );
+    },
+
+    createWheelFromTemplate: (template) => {
+      const id = makeId('wheel');
+      const now = new Date().toISOString();
+      const options: WheelOption[] = template.options.map((opt) => ({
+        id: makeId('opt'),
+        label: opt.label.slice(0, 120),
+        kind: 'item',
+        enabled: true,
+        weightMode: 'auto',
+        manualWeight: 1,
+        ...(opt.color ? { color: opt.color } : {}),
+      }));
+      const wheel: Wheel = {
+        id,
+        title: template.title.slice(0, 120),
+        description: template.subtitle,
+        ...(template.staggerRepeat ? { staggerRepeat: template.staggerRepeat } : {}),
+        ...(template.eliminationMode ? { eliminationMode: true } : {}),
+        ...(template.mysteryMode ? { mysteryMode: true } : {}),
+        ...(template.skin ? { skin: template.skin } : {}),
+        ...(template.paletteId ? { paletteId: template.paletteId } : {}),
+        autoNormalize: true,
+        spinDurationSec: 4.6,
+        removeWinnerAfterSpin: false,
+        options,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitWorkspace(
+        (prev) => ({
+          ...prev,
+          activeWheelId: id,
+          wheels: { ...prev.wheels, [id]: wheel },
+          wheelOrder: [id, ...prev.wheelOrder],
+        }),
+        { recordUndo: true },
+      );
+      get().pushToast(`Created "${template.title}" from template`, {
+        variant: 'success',
+        canUndo: true,
+      });
+      return id;
+    },
+
+    setWheelStaggerRepeat: (wheelId, repeat) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w) return prev;
+          const clean =
+            typeof repeat === 'number' && Number.isFinite(repeat) && repeat >= 2
+              ? Math.min(12, Math.floor(repeat))
+              : undefined;
+          if (w.staggerRepeat === clean && !w.rouletteStyle) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          if (clean) {
+            updated.staggerRepeat = clean;
+            delete updated.rouletteStyle;
+          } else {
+            delete updated.staggerRepeat;
+            delete updated.rouletteStyle;
+          }
+          return {
+            ...prev,
+            wheels: { ...prev.wheels, [wheelId]: updated },
+          };
+        },
+        { recordUndo: true },
+      );
+    },
+
+    setWheelEliminationMode: (wheelId, enabled) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w || Boolean(w.eliminationMode) === enabled) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          if (enabled) {
+            updated.eliminationMode = true;
+          } else {
+            delete updated.eliminationMode;
+          }
+          return {
+            ...prev,
+            wheels: { ...prev.wheels, [wheelId]: updated },
+          };
+        },
+        { recordUndo: true },
+      );
+    },
+
+    setWheelMysteryMode: (wheelId, enabled) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w || Boolean(w.mysteryMode) === enabled) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          if (enabled) {
+            updated.mysteryMode = true;
+          } else {
+            delete updated.mysteryMode;
+          }
+          return {
+            ...prev,
+            wheels: { ...prev.wheels, [wheelId]: updated },
+          };
+        },
+        { recordUndo: true },
+      );
+    },
+
+    setWheelCooldownCount: (wheelId, count) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w) return prev;
+          const clamped = Math.max(0, Math.min(5, Math.floor(count)));
+          if ((w.cooldownCount ?? 0) === clamped) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          if (clamped > 0) {
+            updated.cooldownCount = clamped;
+          } else {
+            delete updated.cooldownCount;
+          }
+          return {
+            ...prev,
+            wheels: { ...prev.wheels, [wheelId]: updated },
+          };
+        },
+        { recordUndo: true },
+      );
+    },
+
+    recordWheelSpin: (wheelId, record) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w) return prev;
+          const entry: SpinRecord = {
+            id: makeId('spin'),
+            wheelId,
+            optionId: record.optionId,
+            optionLabel: record.optionLabel.slice(0, 120),
+            ...(record.pathLabels && record.pathLabels.length > 0
+              ? { pathLabels: record.pathLabels.slice(0, 16) }
+              : {}),
+            ...(record.eliminated ? { eliminated: true } : {}),
+            timestamp: new Date().toISOString(),
+          };
+          const nextHistory = [entry, ...(w.recentSpins ?? [])].slice(0, 20);
+          return {
+            ...prev,
+            wheels: {
+              ...prev.wheels,
+              [wheelId]: {
+                ...w,
+                recentSpins: nextHistory,
+                updatedAt: entry.timestamp,
+              },
+            },
+          };
+        },
+        { recordUndo: false },
+      );
+    },
+
+    clearWheelSpinHistory: (wheelId) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w || !w.recentSpins || w.recentSpins.length === 0) return prev;
+          const updated: Wheel = {
+            ...w,
+            updatedAt: new Date().toISOString(),
+          };
+          delete updated.recentSpins;
+          return {
+            ...prev,
+            wheels: { ...prev.wheels, [wheelId]: updated },
+          };
+        },
+        { recordUndo: true },
+      );
+      get().pushToast('Cleared spin history', { variant: 'default', canUndo: true });
+    },
+
+    enableAllOptions: (wheelId) => {
+      commitWorkspace(
+        (prev) => {
+          const w = prev.wheels[wheelId];
+          if (!w || w.options.every((o) => o.enabled)) return prev;
+          return {
+            ...prev,
+            wheels: {
+              ...prev.wheels,
+              [wheelId]: {
+                ...w,
+                options: w.options.map((o) => (o.enabled ? o : { ...o, enabled: true })),
+                updatedAt: new Date().toISOString(),
+              },
             },
           };
         },
@@ -716,11 +1002,14 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
         ...src,
         id,
         favorite: undefined,
+        recentSpins: undefined,
         title: `${src.title} (Copy)`.slice(0, 120),
         options: src.options.map((o) => ({ ...o, id: makeId('opt') })),
         createdAt: now,
         updatedAt: now,
       };
+      delete copy.favorite;
+      delete copy.recentSpins;
       commitWorkspace(
         (prev) => ({
           ...prev,
@@ -1209,6 +1498,82 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
         { recordUndo: true },
       );
       get().pushToast(`Created & linked sub-wheel "${cleanTitle}"`, { variant: 'success' });
+      return subId;
+    },
+
+    extractOptionsToSubWheel: (parentWheelId, optionIds, subWheelTitle) => {
+      const parent = get().workspace.wheels[parentWheelId];
+      if (!parent) return null;
+
+      const selectedSet = new Set(optionIds);
+      const selectedOptions = parent.options.filter((o) => selectedSet.has(o.id));
+      if (selectedOptions.length === 0) return null;
+
+      const cleanTitle = subWheelTitle.trim().slice(0, 120) || 'Sub-Wheel';
+      const subId = makeId('wheel');
+      const now = new Date().toISOString();
+
+      const childOptions: WheelOption[] = selectedOptions.map((o) => ({
+        ...o,
+        id: makeId('opt'),
+      }));
+
+      const subWheel: Wheel = {
+        id: subId,
+        title: cleanTitle,
+        autoNormalize: parent.autoNormalize,
+        ...(parent.skin ? { skin: parent.skin } : {}),
+        ...(parent.paletteId ? { paletteId: parent.paletteId } : {}),
+        spinDurationSec: parent.spinDurationSec,
+        removeWinnerAfterSpin: false,
+        options: childOptions,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const firstIdx = parent.options.findIndex((o) => selectedSet.has(o.id));
+      const linkedCategoryOption: WheelOption = {
+        id: makeId('opt'),
+        label: cleanTitle,
+        kind: 'wheel',
+        linkedWheelId: subId,
+        enabled: true,
+        weightMode: 'auto',
+        manualWeight: 1,
+      };
+
+      commitWorkspace(
+        (prev) => {
+          const curParent = prev.wheels[parentWheelId];
+          if (!curParent) return prev;
+          const remaining = curParent.options.filter((o) => !selectedSet.has(o.id));
+          const insertAt = Math.min(Math.max(firstIdx, 0), remaining.length);
+          const nextParentOptions = [
+            ...remaining.slice(0, insertAt),
+            linkedCategoryOption,
+            ...remaining.slice(insertAt),
+          ];
+          return {
+            ...prev,
+            wheels: {
+              ...prev.wheels,
+              [subId]: subWheel,
+              [parentWheelId]: {
+                ...curParent,
+                options: nextParentOptions,
+                updatedAt: now,
+              },
+            },
+            wheelOrder: [...prev.wheelOrder, subId],
+          };
+        },
+        { recordUndo: true },
+      );
+
+      get().pushToast(
+        `Extracted ${selectedOptions.length} option${selectedOptions.length === 1 ? '' : 's'} into "${cleanTitle}"`,
+        { variant: 'success', canUndo: true },
+      );
       return subId;
     },
 

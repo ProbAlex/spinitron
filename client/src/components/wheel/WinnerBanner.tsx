@@ -3,7 +3,10 @@ import {
   Check,
   ChevronRight,
   EyeOff,
+  Flame,
+  RotateCcw,
   RotateCw,
+  Trophy,
   X,
 } from 'lucide-react';
 import { formatPercentage } from '../../core/probability';
@@ -25,6 +28,12 @@ export interface WinnerBannerData {
   totalLeafCount?: number;
   /** True if the wheel automatically disabled the winner after spin. */
   autoRemoved?: boolean;
+  /** Standard winner, Elimination knockout round, or final survivor champion. */
+  mode?: 'standard' | 'eliminated' | 'survivor';
+  /** Remaining contenders left in Elimination Mode after this knockout. */
+  remainingSurvivors?: number;
+  /** Option knocked out in the final elimination round that crowned the survivor. */
+  eliminatedLabel?: string;
 }
 
 export interface WinnerBannerProps {
@@ -32,6 +41,7 @@ export interface WinnerBannerProps {
   canRemoveAndSpin: boolean;
   onSpinAgain: () => void;
   onRemoveAndSpinAgain: () => void;
+  onRestoreAll?: () => void;
   onDismiss: () => void;
 }
 
@@ -48,6 +58,7 @@ export function WinnerBanner({
   canRemoveAndSpin,
   onSpinAgain,
   onRemoveAndSpinAgain,
+  onRestoreAll,
   onDismiss,
 }: WinnerBannerProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -114,13 +125,22 @@ export function WinnerBanner({
 
   if (!winner) return null;
 
+  const mode = winner.mode ?? 'standard';
   const isNested = winner.breadcrumbs.length > 1;
   const oddsLine =
-    isNested &&
-    winner.endToEndPercentage !== undefined &&
-    winner.totalLeafCount !== undefined
-      ? `1 of ${winner.totalLeafCount} total outcomes · ${formatPercentage(winner.endToEndPercentage)} overall (${formatPercentage(winner.localPercentage)} on ${winner.wheelTitle})`
-      : `1 of ${winner.localOutcomeCount} outcome${winner.localOutcomeCount === 1 ? '' : 's'} · ${formatPercentage(winner.localPercentage)}`;
+    mode === 'eliminated'
+      ? `Knocked out (${formatPercentage(winner.localPercentage)} chance) · ${
+          winner.remainingSurvivors ?? 0
+        } ${(winner.remainingSurvivors ?? 0) === 1 ? 'contender' : 'contenders'} remaining`
+      : mode === 'survivor'
+        ? winner.eliminatedLabel
+          ? `Eliminated ${winner.eliminatedLabel} in the final round · Last survivor of ${winner.localOutcomeCount}`
+          : `Last survivor standing of ${winner.localOutcomeCount} contenders`
+        : isNested &&
+            winner.endToEndPercentage !== undefined &&
+            winner.totalLeafCount !== undefined
+          ? `1 of ${winner.totalLeafCount} total outcomes · ${formatPercentage(winner.endToEndPercentage)} overall (${formatPercentage(winner.localPercentage)} on ${winner.wheelTitle})`
+          : `1 of ${winner.localOutcomeCount} outcome${winner.localOutcomeCount === 1 ? '' : 's'} · ${formatPercentage(winner.localPercentage)}`;
 
   return (
     <div
@@ -157,6 +177,33 @@ export function WinnerBanner({
         >
           <X className="h-4 w-4" />
         </button>
+
+        {/* Mode status badge for Elimination Mode rounds / Final Survivor */}
+        {mode === 'eliminated' && (
+          <div
+            className="mb-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--danger-bg)',
+              color: 'var(--danger-ink)',
+            }}
+          >
+            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Eliminated</span>
+          </div>
+        )}
+
+        {mode === 'survivor' && (
+          <div
+            className="mb-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent-ink)',
+            }}
+          >
+            <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Last One Standing</span>
+          </div>
+        )}
 
         {/* Decision Path Breadcrumbs (shown when descended through sub-wheels) */}
         {isNested && (
@@ -221,22 +268,39 @@ export function WinnerBanner({
 
         {/* Tactile Actions */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
-          <button
-            ref={spinAgainBtnRef}
-            type="button"
-            onClick={onSpinAgain}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.97]"
-            style={{
-              backgroundColor: 'var(--accent)',
-              color: 'var(--text-on-accent)',
-              boxShadow: '0 8px 22px -8px var(--accent-glow)',
-            }}
-          >
-            <RotateCw className="h-4 w-4" aria-hidden="true" />
-            <span>Spin Again</span>
-          </button>
+          {mode === 'survivor' && onRestoreAll ? (
+            <button
+              ref={spinAgainBtnRef}
+              type="button"
+              onClick={onRestoreAll}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.97]"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--text-on-accent)',
+                boxShadow: '0 8px 22px -8px var(--accent-glow)',
+              }}
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Restore All &amp; Play Again</span>
+            </button>
+          ) : (
+            <button
+              ref={spinAgainBtnRef}
+              type="button"
+              onClick={onSpinAgain}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.97]"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--text-on-accent)',
+                boxShadow: '0 8px 22px -8px var(--accent-glow)',
+              }}
+            >
+              <RotateCw className="h-4 w-4" aria-hidden="true" />
+              <span>{mode === 'eliminated' ? 'Spin Next Round' : 'Spin Again'}</span>
+            </button>
+          )}
 
-          {canRemoveAndSpin && !winner.autoRemoved && (
+          {mode === 'standard' && canRemoveAndSpin && !winner.autoRemoved && (
             <button
               type="button"
               onClick={onRemoveAndSpinAgain}

@@ -628,6 +628,42 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
       w.rouletteStyle === 'european' || w.rouletteStyle === 'american'
         ? w.rouletteStyle
         : undefined;
+    const validStaggerRepeat =
+      typeof w.staggerRepeat === 'number' &&
+      Number.isInteger(w.staggerRepeat) &&
+      w.staggerRepeat >= 2 &&
+      w.staggerRepeat <= 12
+        ? w.staggerRepeat
+        : undefined;
+    const validCooldownCount =
+      typeof w.cooldownCount === 'number' &&
+      Number.isInteger(w.cooldownCount) &&
+      w.cooldownCount >= 0 &&
+      w.cooldownCount <= 5
+        ? w.cooldownCount
+        : undefined;
+    const validRecentSpins = Array.isArray(w.recentSpins)
+      ? w.recentSpins
+          .slice(0, 20)
+          .filter((r): r is NonNullable<Wheel['recentSpins']>[number] =>
+            Boolean(r && typeof r === 'object' && typeof r.optionId === 'string'),
+          )
+          .map((r) => ({
+            id: sanitizeId(r.id, 'spin'),
+            wheelId: id,
+            optionId: sanitizeId(r.optionId, 'opt'),
+            optionLabel: sanitizeLabel(r.optionLabel, 'Option'),
+            ...(Array.isArray(r.pathLabels)
+              ? {
+                  pathLabels: r.pathLabels
+                    .slice(0, 16)
+                    .map((lbl) => sanitizeLabel(lbl, 'Wheel')),
+                }
+              : {}),
+            ...(r.eliminated === true ? { eliminated: true } : {}),
+            timestamp: typeof r.timestamp === 'string' ? r.timestamp.slice(0, 64) : now,
+          }))
+      : undefined;
 
     wheels[id] = {
       id,
@@ -635,6 +671,11 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
       ...(desc ? { description: desc } : {}),
       ...(w.favorite === true ? { favorite: true } : {}),
       ...(validRouletteStyle ? { rouletteStyle: validRouletteStyle } : {}),
+      ...(validStaggerRepeat ? { staggerRepeat: validStaggerRepeat } : {}),
+      ...(w.eliminationMode === true ? { eliminationMode: true } : {}),
+      ...(w.mysteryMode === true ? { mysteryMode: true } : {}),
+      ...(validCooldownCount && validCooldownCount > 0 ? { cooldownCount: validCooldownCount } : {}),
+      ...(validRecentSpins && validRecentSpins.length > 0 ? { recentSpins: validRecentSpins } : {}),
       autoNormalize: w.autoNormalize !== false,
       ...(validSkin ? { skin: validSkin } : {}),
       ...(validPalette ? { paletteId: validPalette } : {}),

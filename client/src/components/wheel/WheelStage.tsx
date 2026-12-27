@@ -4,8 +4,12 @@ import {
   BarChart3,
   ChevronRight,
   CircleDot,
+  Clock,
   CornerUpLeft,
+  EyeOff,
+  Flame,
   GitBranch,
+  History,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
@@ -37,6 +41,7 @@ export interface WheelStageProps {
   rootWheelId?: string;
   onOpenOptions?: () => void;
   onOpenLeafOdds?: () => void;
+  onOpenHistory?: () => void;
   /** Kept optional for backwards caller compatibility; SharedWheelView renders Save Copy in its header. */
   onCloneShared?: () => void;
   onSessionDisabledChange?: (map: Record<string, string[]>) => void;
@@ -71,6 +76,7 @@ export function WheelStage({
   rootWheelId,
   onOpenOptions,
   onOpenLeafOdds,
+  onOpenHistory,
   onSessionDisabledChange,
 }: WheelStageProps) {
   // Narrow Zustand selectors to prevent unnecessary re-renders on unrelated workspace edits
@@ -87,6 +93,8 @@ export function WheelStage({
     (s) => s.workspace.preferences.autoCascadeSubWheels,
   );
   const updateOption = useSpinitronStore((s) => s.updateOption);
+  const enableAllOptions = useSpinitronStore((s) => s.enableAllOptions);
+  const recordWheelSpin = useSpinitronStore((s) => s.recordWheelSpin);
   const pushToast = useSpinitronStore((s) => s.pushToast);
   const setWheelSpinning = useSpinitronStore((s) => s.setWheelSpinning);
 
@@ -105,6 +113,7 @@ export function WheelStage({
   const [isSpinning, setIsSpinning] = useState(false);
   const [spinCommand, setSpinCommand] = useState<SpinCommand | null>(null);
   const [highlightedSliceId, setHighlightedSliceId] = useState<string | null>(null);
+  const [revealedOptionId, setRevealedOptionId] = useState<string | null>(null);
   const [cascadeBannerLabel, setCascadeBannerLabel] = useState<string | null>(null);
   const [pendingManualCascade, setPendingManualCascade] =
     useState<PendingManualCascade | null>(null);
@@ -151,6 +160,7 @@ export function WheelStage({
     setCurrentWheelId(effectiveRootWheelId);
     setIsSpinning(false);
     setHighlightedSliceId(null);
+    setRevealedOptionId(null);
     setCascadeBannerLabel(null);
     setPendingManualCascade(null);
     setWinnerBanner(null);
@@ -260,6 +270,7 @@ export function WheelStage({
       setPendingManualCascade(null);
       setCascadeBannerLabel(null);
       setHighlightedSliceId(null);
+      setRevealedOptionId(null);
 
       commandCounterRef.current += 1;
       setIsSpinning(true);
@@ -377,6 +388,86 @@ export function WheelStage({
 
       setIsSpinning(false);
       setHighlightedSliceId(winner.pocketKey ?? winner.option.id);
+      setRevealedOptionId(winner.option.id);
+
+      const winPercentage = winner.logicalPercentage ?? winner.percentage;
+
+      // Elimination Mode ("Last One Standing"): knock out each landed option until 1 survivor remains
+      if (currentWheel.eliminationMode && activeSlices.length > 1) {
+        if (isWheelReadOnly(currentWheel.id)) {
+          setSessionDisabledByWheel((prev) => ({
+            ...prev,
+            [currentWheel.id]: [...(prev[currentWheel.id] ?? []), winner.option.id],
+          }));
+        } else {
+          updateOption(
+            currentWheel.id,
+            winner.option.id,
+            { enabled: false },
+            { recordUndo: true },
+          );
+          recordWheelSpin(currentWheel.id, {
+            optionId: winner.option.id,
+            optionLabel: winner.option.label,
+            eliminated: true,
+          });
+        }
+
+        const remaining = activeSlices.filter((s) => s.option.id !== winner.option.id);
+        const breadcrumbs = [
+          ...cascadePath.map((s) => s.wheelTitle),
+          currentWheel.title,
+        ];
+
+        if (remaining.length === 1) {
+          const champion = remaining[0]!;
+          setRevealedOptionId(champion.option.id);
+          audioEngine.playWinnerChime(soundEnabled, soundVolume);
+          triggerHaptic([16, 45, 28], hapticsEnabled);
+          setConfettiTriggerId((c) => c + 1);
+
+          if (!isWheelReadOnly(currentWheel.id)) {
+            recordWheelSpin(currentWheel.id, {
+              optionId: champion.option.id,
+              optionLabel: champion.option.label,
+            });
+          }
+
+          setLiveAnnouncement(
+            `Eliminated ${winner.option.label}. Last one standing: ${champion.option.label}.`,
+          );
+          setWinnerBanner({
+            optionId: champion.option.id,
+            optionLabel: champion.option.label,
+            wheelId: currentWheel.id,
+            wheelTitle: currentWheel.title,
+            breadcrumbs,
+            localPercentage: winPercentage,
+            localOutcomeCount: currentWheel.options.length,
+            mode: 'survivor',
+            eliminatedLabel: winner.option.label,
+          });
+          return;
+        }
+
+        audioEngine.playCascadeWhoosh(soundEnabled, soundVolume);
+        triggerHaptic([14, 34], hapticsEnabled);
+        setLiveAnnouncement(
+          `Eliminated ${winner.option.label}. ${remaining.length} contenders remaining.`,
+        );
+        setWinnerBanner({
+          optionId: winner.option.id,
+          optionLabel: winner.option.label,
+          wheelId: currentWheel.id,
+          wheelTitle: currentWheel.title,
+          breadcrumbs,
+          localPercentage: winPercentage,
+          localOutcomeCount: activeSlices.length,
+          mode: 'eliminated',
+          remainingSurvivors: remaining.length,
+        });
+        return;
+      }
 
       // Check if winner is a valid, non-cyclic, non-empty linked sub-wheel
       if (winner.option.kind === 'wheel' && winner.option.linkedWheelId) {
@@ -482,7 +573,26 @@ export function WheelStage({
         autoRemoved = true;
       }
 
-      const winPercentage = winner.logicalPercentage ?? winner.percentage;
+      // Record spin history on the landed wheel (and root wheel if arrived via sub-wheel cascade)
+      if (!isWheelReadOnly(currentWheel.id)) {
+        recordWheelSpin(currentWheel.id, {
+          optionId: winner.option.id,
+          optionLabel: winner.option.label,
+        });
+        if (
+          cascadePath.length > 0 &&
+          rootWheel &&
+          rootWheel.id !== currentWheel.id &&
+          !isWheelReadOnly(rootWheel.id)
+        ) {
+          recordWheelSpin(rootWheel.id, {
+            optionId: cascadePath[0]!.optionId,
+            optionLabel: winner.option.label,
+            pathLabels: [...cascadePath.map((s) => s.optionLabel), winner.option.label],
+          });
+        }
+      }
+
       const oddsText =
         endToEndPercentage !== undefined
           ? `${formatPercentage(endToEndPercentage)} overall odds`
@@ -501,10 +611,12 @@ export function WheelStage({
         endToEndPercentage,
         totalLeafCount,
         autoRemoved,
+        mode: 'standard',
       });
     },
     [
       currentWheel,
+      rootWheel,
       effectiveWheels,
       cascadePath,
       autoCascadeSubWheels,
@@ -514,15 +626,32 @@ export function WheelStage({
       clearCascadeTimer,
       descendAndSpin,
       leafOdds,
-      activeSlices.length,
+      activeSlices,
       isWheelReadOnly,
       updateOption,
+      recordWheelSpin,
     ],
   );
 
-  // WinnerBanner action: Spin Again (returns to root if cascaded so user gets a fresh decision)
+  // WinnerBanner action: Spin Again (returns to root if cascaded; patches out just-eliminated slice cleanly)
   const handleSpinAgainFromBanner = useCallback(() => {
+    const prevBanner = winnerBanner;
     setWinnerBanner(null);
+
+    if (prevBanner?.mode === 'eliminated' && currentWheel) {
+      const patchedWheels: Record<string, Wheel> = {
+        ...effectiveWheels,
+        [currentWheel.id]: {
+          ...currentWheel,
+          options: currentWheel.options.map((o) =>
+            o.id === prevBanner.optionId ? { ...o, enabled: false } : o,
+          ),
+        },
+      };
+      triggerSpinOnWheel(currentWheel.id, patchedWheels, ancestorWheelIds);
+      return;
+    }
+
     if (cascadePath.length > 0 && rootWheel) {
       setCascadePath([]);
       setCurrentWheelId(rootWheel.id);
@@ -531,6 +660,7 @@ export function WheelStage({
       triggerSpinOnWheel(currentWheel.id, effectiveWheels, ancestorWheelIds);
     }
   }, [
+    winnerBanner,
     cascadePath.length,
     rootWheel,
     currentWheel,
@@ -596,9 +726,12 @@ export function WheelStage({
     rootWheel,
   ]);
 
-  // Restore any temporarily disabled options on the current wheel (helpful in empty state)
+  // Restore any temporarily disabled options on the current wheel (helpful in Elimination & empty state)
   const handleRestoreDisabledOptions = useCallback(() => {
     if (!currentWheel) return;
+    setWinnerBanner(null);
+    setHighlightedSliceId(null);
+    setRevealedOptionId(null);
     if (isWheelReadOnly(currentWheel.id)) {
       setSessionDisabledByWheel((prev) => {
         const next = { ...prev };
@@ -607,13 +740,9 @@ export function WheelStage({
       });
       return;
     }
-    for (const opt of currentWheel.options) {
-      if (!opt.enabled) {
-        updateOption(currentWheel.id, opt.id, { enabled: true });
-      }
-    }
-    pushToast('Re-enabled all options on this wheel', { variant: 'success' });
-  }, [currentWheel, isWheelReadOnly, updateOption, pushToast]);
+    enableAllOptions(currentWheel.id);
+    pushToast('Restored all options on this wheel', { variant: 'success', canUndo: true });
+  }, [currentWheel, isWheelReadOnly, enableAllOptions, pushToast]);
 
   // Global keyboard Space shortcut to spin (safely ignores inputs, buttons, and any open modal dialog)
   useEffect(() => {
@@ -687,15 +816,21 @@ export function WheelStage({
     );
   }
 
-  const hasDisabledOptions = currentWheel.options.some((o) => !o.enabled);
+  const disabledOptionsCount = currentWheel.options.filter((o) => !o.enabled).length;
+  const hasDisabledOptions = disabledOptionsCount > 0;
+  const cooledDownCount = slices.filter((s) => s.status === 'cooldown').length;
   const canRemoveWinner = winnerBanner !== null && leafOdds.length > 1;
   const isBusy = isSpinning || cascadeBannerLabel !== null;
   const showMobileOptionsBtn = Boolean(onOpenOptions && !isWheelReadOnly(currentWheel.id));
   const weightModeLabel = currentWheel.rouletteStyle
     ? `True Roulette · ${activeDisplaySlices.length} pockets`
-    : currentWheel.autoNormalize
-      ? 'Auto-Normalized'
-      : 'Custom Weights';
+    : currentWheel.staggerRepeat && currentWheel.staggerRepeat >= 2
+      ? `Staggered ${currentWheel.staggerRepeat}x · ${activeDisplaySlices.length} pockets`
+      : currentWheel.eliminationMode
+        ? `Elimination · ${activeSlices.length} left`
+        : currentWheel.autoNormalize
+          ? 'Auto-Normalized'
+          : 'Custom Weights';
 
   return (
     <section
@@ -796,6 +931,40 @@ export function WheelStage({
           aria-hidden="true"
         />
         <span className="font-medium">{weightModeLabel}</span>
+        {currentWheel.eliminationMode &&
+          Boolean(currentWheel.rouletteStyle || (currentWheel.staggerRepeat && currentWheel.staggerRepeat >= 2)) && (
+            <>
+              <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--accent-ink)' }}>
+                <Flame className="h-3 w-3 shrink-0" aria-hidden="true" />
+                Elimination
+              </span>
+            </>
+          )}
+        {currentWheel.mysteryMode && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--accent-ink)' }}>
+              <EyeOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Mystery
+            </span>
+          </>
+        )}
+        {cooledDownCount > 0 && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {cooledDownCount} on cooldown
+            </span>
+          </>
+        )}
         <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>
           ·
         </span>
@@ -836,6 +1005,8 @@ export function WheelStage({
           isSpinning={isSpinning}
           spinCommand={spinCommand}
           highlightedSliceId={highlightedSliceId}
+          mysteryMode={Boolean(currentWheel.mysteryMode)}
+          revealedOptionId={revealedOptionId}
           wheelTitle={currentWheel.title}
           onSpinComplete={handleSpinComplete}
           onRequestSpin={handleSpinClick}
@@ -1031,8 +1202,28 @@ export function WheelStage({
           )}
         </button>
 
-        {(showMobileOptionsBtn || onOpenLeafOdds) && (
+        {(showMobileOptionsBtn ||
+          onOpenLeafOdds ||
+          onOpenHistory ||
+          (currentWheel.eliminationMode && hasDisabledOptions)) && (
           <div className="flex flex-wrap items-center justify-center gap-2">
+            {currentWheel.eliminationMode && hasDisabledOptions && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleRestoreDisabledOptions}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-[transform,background-color,border-color] duration-150 hover:bg-[var(--bg-surface-hover)] active:scale-[0.97] disabled:opacity-50"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="tabular-nums">Restore All ({disabledOptionsCount} out)</span>
+              </button>
+            )}
+
             {showMobileOptionsBtn && (
               <button
                 type="button"
@@ -1046,6 +1237,24 @@ export function WheelStage({
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="tabular-nums">Options ({currentWheel.options.length})</span>
+              </button>
+            )}
+
+            {onOpenHistory && (
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-[transform,background-color,border-color] duration-150 hover:bg-[var(--bg-surface-hover)] active:scale-[0.97] lg:hidden"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <History className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="tabular-nums">
+                  History{(currentWheel.recentSpins?.length ?? 0) > 0 ? ` (${currentWheel.recentSpins!.length})` : ''}
+                </span>
               </button>
             )}
 
@@ -1076,6 +1285,7 @@ export function WheelStage({
         canRemoveAndSpin={canRemoveWinner}
         onSpinAgain={handleSpinAgainFromBanner}
         onRemoveAndSpinAgain={handleRemoveAndSpinAgain}
+        onRestoreAll={handleRestoreDisabledOptions}
         onDismiss={() => {
           setWinnerBanner(null);
           setHighlightedSliceId(null);

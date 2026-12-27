@@ -3,7 +3,9 @@ import {
   Check,
   ChevronDown,
   Disc3,
+  Flame,
   GitBranch,
+  History,
   Library,
   Pencil,
   PieChart,
@@ -18,12 +20,14 @@ import type { ShareSnapshot, Wheel } from '../../core/types';
 
 export interface WheelSwitcherBarProps {
   onOpenLeafOdds: () => void;
+  onOpenHistory?: () => void;
   onToggleDesktopOptions?: () => void;
   desktopOptionsOpen?: boolean;
 }
 
 export function WheelSwitcherBar({
   onOpenLeafOdds,
+  onOpenHistory,
   onToggleDesktopOptions,
   desktopOptionsOpen,
 }: WheelSwitcherBarProps) {
@@ -35,6 +39,7 @@ export function WheelSwitcherBar({
   const updateWheel = useSpinitronStore((s) => s.updateWheel);
   const toggleFavoriteWheel = useSpinitronStore((s) => s.toggleFavoriteWheel);
   const createWheel = useSpinitronStore((s) => s.createWheel);
+  const createEliminationWheel = useSpinitronStore((s) => s.createEliminationWheel);
   const createRouletteWheel = useSpinitronStore((s) => s.createRouletteWheel);
   const setNav = useSpinitronStore((s) => s.setNav);
   const setStudioOpen = useSpinitronStore((s) => s.setStudioOpen);
@@ -238,7 +243,7 @@ export function WheelSwitcherBar({
   };
 
   return (
-    <div className="w-full max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 px-1">
+    <div className="w-full max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2 px-1">
       {/* Left: Active wheel switcher & inline rename */}
       <div className="relative flex items-center gap-1.5 min-w-0 flex-1" ref={menuRef}>
         {renaming ? (
@@ -441,11 +446,18 @@ export function WheelSwitcherBar({
                       <span className="truncate font-medium">{w.title}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 shrink-0">
-                      {w.rouletteStyle && (
+                      {w.eliminationMode && (
+                        <Flame
+                          className="h-3.5 w-3.5"
+                          style={{ color: 'var(--accent-ink)' }}
+                          aria-label="Elimination wheel"
+                        />
+                      )}
+                      {(w.rouletteStyle || (w.staggerRepeat && w.staggerRepeat >= 2)) && (
                         <Disc3
                           className="h-3.5 w-3.5"
                           style={{ color: 'var(--accent-ink)' }}
-                          aria-label="True Roulette wheel"
+                          aria-label={w.rouletteStyle ? 'True Roulette wheel' : 'Staggered wheel'}
                         />
                       )}
                       {isSub && !isFavorite && (
@@ -480,23 +492,44 @@ export function WheelSwitcherBar({
               })}
             </div>
 
-            {/* Footer actions outside role="listbox" */}
+            {/* Footer actions outside role="listbox" — all 3 wheel types + Library */}
             <div
-              className="mt-1.5 pt-1.5 space-y-1"
+              className="mt-1.5 pt-2 space-y-1.5"
               style={{ borderTop: '1px solid var(--border-subtle)' }}
             >
-              <div className="grid grid-cols-2 gap-1">
+              <div
+                className="px-2 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                New Wheel
+              </div>
+              <div className="grid grid-cols-3 gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     createWheel('New Wheel');
                     setMenuOpen(false);
                   }}
-                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  <Plus className="h-3.5 w-3.5 shrink-0" />
-                  New Wheel
+                  <Plus className="h-3 w-3 shrink-0" />
+                  Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    createEliminationWheel('Elimination');
+                    setMenuOpen(false);
+                  }}
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium cursor-pointer"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <Flame
+                    className="h-3 w-3 shrink-0"
+                    style={{ color: 'var(--accent-ink)' }}
+                  />
+                  Eliminate
                 </button>
                 <button
                   type="button"
@@ -504,14 +537,14 @@ export function WheelSwitcherBar({
                     createRouletteWheel('Roulette', 'european');
                     setMenuOpen(false);
                   }}
-                  className="pressable surface-hover inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium cursor-pointer"
+                  className="pressable surface-hover inline-flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   <Disc3
-                    className="h-3.5 w-3.5 shrink-0"
+                    className="h-3 w-3 shrink-0"
                     style={{ color: 'var(--accent-ink)' }}
                   />
-                  True Roulette
+                  Roulette
                 </button>
               </div>
               <button
@@ -524,15 +557,54 @@ export function WheelSwitcherBar({
                 style={{ color: 'var(--text-secondary)' }}
               >
                 <Library className="h-3.5 w-3.5" />
-                Manage Library
+                Manage Library &amp; Templates
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Right: Outcome Odds (desktop), Share, and Desktop Options toggle */}
+      {/* Right: History & Cooldown, Outcome Odds (desktop), Share, and Desktop Options toggle */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {onOpenHistory && (
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            aria-label="Open spin history and cooldown"
+            className="hidden lg:inline-flex pressable surface-hover items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer"
+            style={{
+              backgroundColor:
+                (activeWheel.cooldownCount ?? 0) > 0
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-surface)',
+              borderColor:
+                (activeWheel.cooldownCount ?? 0) > 0
+                  ? 'var(--border-strong)'
+                  : 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <History
+              className="h-3.5 w-3.5"
+              style={{
+                color:
+                  (activeWheel.cooldownCount ?? 0) > 0
+                    ? 'var(--accent-ink)'
+                    : 'var(--metal-mid)',
+              }}
+            />
+            <span>History</span>
+            {(activeWheel.recentSpins?.length ?? 0) > 0 && (
+              <span
+                className="font-mono-num text-[11px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                ({activeWheel.recentSpins!.length})
+              </span>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenLeafOdds}
