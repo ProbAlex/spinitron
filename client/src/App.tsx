@@ -7,6 +7,8 @@ import { OptionsPanel } from './components/wheel/OptionsPanel';
 import { LeafOddsDrawer } from './components/wheel/LeafOddsDrawer';
 import { SpinHistoryDrawer } from './components/wheel/SpinHistoryDrawer';
 import { CoinStage } from './components/coin/CoinStage';
+import { DiceStage } from './components/dice/DiceStage';
+import { DrawStage } from './components/draw/DrawStage';
 import { LibraryView } from './components/library/LibraryView';
 import { StudioSheet } from './components/customize/StudioSheet';
 import { ImportExportModal } from './components/io/ImportExportModal';
@@ -124,6 +126,18 @@ export function App() {
         {nav === 'coin' && (
           <div className="flex-1 flex flex-col items-center justify-center px-4 py-5 pb-[calc(6.5rem+var(--safe-bottom))] lg:pb-8">
             <CoinStage />
+          </div>
+        )}
+
+        {nav === 'dice' && (
+          <div className="flex-1 flex flex-col min-h-0">
+            <DiceStage />
+          </div>
+        )}
+
+        {nav === 'draw' && (
+          <div className="flex-1 flex flex-col min-h-0">
+            <DrawStage />
           </div>
         )}
 

@@ -23,11 +23,17 @@ import {
 import { DraggableSheet } from '../ui/DraggableSheet';
 import { useSpinitronStore } from '../../store/useSpinitronStore';
 import {
+  CARD_SKINS,
+  DICE_SKINS,
   SLICE_PALETTES,
   THEME_LIST,
   THEMES,
   WHEEL_SKINS,
 } from '../../core/themes';
+import {
+  createDefaultDiceConfig,
+  createDefaultDrawConfig,
+} from '../../core/starterData';
 import {
   changeAccountPassword,
   deleteAccount,
@@ -115,6 +121,8 @@ function StudioSheetInner() {
   const setDefaultWheelSkin = useSpinitronStore((s) => s.setDefaultWheelSkin);
   const setDefaultPalette = useSpinitronStore((s) => s.setDefaultPalette);
   const updateWheel = useSpinitronStore((s) => s.updateWheel);
+  const updateDiceConfig = useSpinitronStore((s) => s.updateDiceConfig);
+  const updateDrawConfig = useSpinitronStore((s) => s.updateDrawConfig);
   const updatePreferences = useSpinitronStore((s) => s.updatePreferences);
   const signUp = useSpinitronStore((s) => s.signUp);
   const signIn = useSpinitronStore((s) => s.signIn);
@@ -125,6 +133,8 @@ function StudioSheetInner() {
 
   const activeWheel = workspace.wheels[workspace.activeWheelId];
   const currentTheme = THEMES[workspace.preferences.theme] ?? THEMES['fire-red'];
+  const activeDiceSkin = (workspace.dice ?? createDefaultDiceConfig()).skin;
+  const activeCardSkin = (workspace.draw ?? createDefaultDrawConfig()).skin;
 
   // Account auth form state
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -976,6 +986,140 @@ function StudioSheetInner() {
                   <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
                     {skin.tagline}
                   </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3b. Dice Material Skin (5 tabletop finishes) */}
+        <section className="space-y-2.5">
+          <h3
+            className="font-display text-base font-semibold tracking-[-0.015em]"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            Dice Material
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {DICE_SKINS.map((skin) => {
+              const selected = activeDiceSkin === skin.id;
+              return (
+                <button
+                  key={skin.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => updateDiceConfig({ skin: skin.id })}
+                  className="pressable surface-hover flex items-start gap-2.5 rounded-2xl border p-3 text-left cursor-pointer"
+                  style={{
+                    backgroundColor: selected
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: selected ? 'var(--border-strong)' : 'var(--border-subtle)',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border"
+                    style={{
+                      backgroundColor: skin.swatch,
+                      borderColor: skin.swatchEdge,
+                    }}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: skin.swatchEdge }}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="flex items-center justify-between gap-1.5">
+                      <span
+                        className="text-xs font-semibold truncate"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {skin.name}
+                      </span>
+                      {selected && (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: 'var(--accent-ink)' }}
+                        />
+                      )}
+                    </span>
+                    <span
+                      className="block text-[11px] leading-snug"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {skin.tagline}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3c. Card Deck Skin (5 bespoke deck finishes) */}
+        <section className="space-y-2.5">
+          <h3
+            className="font-display text-base font-semibold tracking-[-0.015em]"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            Card Deck Finish
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {CARD_SKINS.map((skin) => {
+              const selected = activeCardSkin === skin.id;
+              return (
+                <button
+                  key={skin.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => updateDrawConfig({ skin: skin.id })}
+                  className="pressable surface-hover flex items-start gap-2.5 rounded-2xl border p-3 text-left cursor-pointer"
+                  style={{
+                    backgroundColor: selected
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface-elevated)',
+                    borderColor: selected ? 'var(--border-strong)' : 'var(--border-subtle)',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex h-7 w-5 shrink-0 items-center justify-center rounded border"
+                    style={{
+                      backgroundColor: skin.swatchBack,
+                      borderColor: skin.swatchTrim,
+                    }}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rotate-45 border"
+                      style={{ borderColor: skin.swatchTrim }}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="flex items-center justify-between gap-1.5">
+                      <span
+                        className="text-xs font-semibold truncate"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {skin.name}
+                      </span>
+                      {selected && (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: 'var(--accent-ink)' }}
+                        />
+                      )}
+                    </span>
+                    <span
+                      className="block text-[11px] leading-snug"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {skin.tagline}
+                    </span>
+                  </span>
                 </button>
               );
             })}

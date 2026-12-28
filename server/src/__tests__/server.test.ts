@@ -237,6 +237,53 @@ describe('workspaceDataSchema validation', () => {
     expect(workspaceDataSchema.safeParse(badSpinLabel).success).toBe(false);
   });
 
+  it('validates dice and draw configs and rejects out-of-range fields', () => {
+    const ws = makeValidStarterWorkspace();
+    ws.dice = {
+      skin: 'obsidian-gold',
+      usePipsOnD6: true,
+      modifier: 2,
+      keepRule: 'drop-lowest',
+      pool: [
+        { id: 'd1', kind: 'd6', sides: 6 },
+        { id: 'd2', kind: 'd20', sides: 20 },
+        { id: 'd3', kind: 'dF', sides: 3 },
+      ],
+    };
+    ws.draw = {
+      skin: 'celestial-gilt',
+      deckType: 'loco-108',
+      drawCount: 3,
+      handCount: 4,
+      handNames: ['Alex', 'Sam', 'Jordan', 'Taylor', 'Hand 5', 'Hand 6'],
+      dealFaceDown: true,
+      autoReshuffle: true,
+    };
+    expect(workspaceDataSchema.safeParse(ws).success).toBe(true);
+
+    const badDice = makeValidStarterWorkspace();
+    badDice.dice = {
+      skin: 'casino-ivory',
+      usePipsOnD6: true,
+      modifier: 0,
+      keepRule: 'sum',
+      pool: [{ id: 'd1', kind: 'custom', sides: 5000 }],
+    };
+    expect(workspaceDataSchema.safeParse(badDice).success).toBe(false);
+
+    const badDraw = makeValidStarterWorkspace();
+    badDraw.draw = {
+      skin: 'royal-parlor',
+      deckType: 'double-104',
+      drawCount: 1,
+      handCount: 9,
+      handNames: ['Hand 1'],
+      dealFaceDown: false,
+      autoReshuffle: false,
+    };
+    expect(workspaceDataSchema.safeParse(badDraw).success).toBe(false);
+  });
+
   it('rejects more than 200 wheels', () => {
     const ws = makeValidStarterWorkspace();
     const baseWheel = ws.wheels['wheel-asian']!;

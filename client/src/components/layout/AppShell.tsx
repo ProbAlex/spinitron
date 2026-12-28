@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import {
+  Dices,
   Disc3,
   FolderInput,
   Library,
   SlidersHorizontal,
+  Spade,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -40,12 +42,16 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'spin', label: 'Spin' },
   { id: 'coin', label: 'Coin' },
+  { id: 'dice', label: 'Dice' },
+  { id: 'draw', label: 'Draw' },
   { id: 'library', label: 'Library' },
 ];
 
 function NavIcon({ id, className }: { id: NavDestination; className?: string }) {
   if (id === 'spin') return <Disc3 className={className} />;
   if (id === 'coin') return <CoinMedallionIcon className={className} />;
+  if (id === 'dice') return <Dices className={className} />;
+  if (id === 'draw') return <Spade className={className} />;
   return <Library className={className} />;
 }
 
@@ -282,7 +288,7 @@ export function AppShell({ children }: AppShellProps) {
         {/* Mobile / iPad Portrait frosted bottom navigation bar (<1024px) */}
         <nav
           aria-label="Main navigation"
-          className="lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 px-3 pt-2 pb-[calc(0.5rem+var(--safe-bottom))] backdrop-blur-lg"
+          className="lg:hidden fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 px-2 pt-2 pb-[calc(0.5rem+var(--safe-bottom))] backdrop-blur-lg"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
             borderTop: '1px solid var(--border-subtle)',

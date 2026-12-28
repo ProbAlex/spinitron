@@ -1,12 +1,20 @@
 import type {
   BackupDocument,
+  CardSkinId,
   CoinSkinId,
+  DeckTypeId,
+  DiceConfig,
+  DiceKeepRule,
+  DiceSkinId,
+  DieKind,
+  DrawConfig,
   SlicePaletteId,
   Wheel,
   WheelOption,
   WheelSkinId,
   WorkspaceData,
 } from './types';
+import { createDefaultDiceConfig, createDefaultDrawConfig } from './starterData';
 import {
   COIN_SKINS,
   isValidHexColor,
@@ -18,6 +26,49 @@ import { collectReachableWheelIds, MAX_MANUAL_WEIGHT } from './probability';
 
 const VALID_WHEEL_SKINS = new Set<WheelSkinId>(WHEEL_SKINS.map((s) => s.id));
 const VALID_COIN_SKINS = new Set<CoinSkinId>(COIN_SKINS.map((s) => s.id));
+const VALID_DICE_SKINS = new Set<DiceSkinId>([
+  'casino-ivory',
+  'obsidian-gold',
+  'ruby-acrylic',
+  'emerald-jade',
+  'cyber-prism',
+]);
+const VALID_DIE_KINDS = new Set<DieKind>([
+  'd2',
+  'd4',
+  'd6',
+  'd8',
+  'd10',
+  'd12',
+  'd20',
+  'd100',
+  'dF',
+  'custom',
+]);
+const VALID_KEEP_RULES = new Set<DiceKeepRule>([
+  'sum',
+  'highest',
+  'lowest',
+  'drop-lowest',
+  'drop-highest',
+]);
+const VALID_CARD_SKINS = new Set<CardSkinId>([
+  'royal-parlor',
+  'obsidian-foil',
+  'casino-linen',
+  'celestial-gilt',
+  'neon-holo',
+]);
+const VALID_DECK_TYPES = new Set<DeckTypeId>([
+  'standard-52',
+  'standard-54',
+  'double-104',
+  'double-108',
+  'loco-108',
+  'euchre-24',
+  'tarot-22',
+  'wheel-deck',
+]);
 const VALID_PALETTES = new Set<SlicePaletteId>(SLICE_PALETTES.map((p) => p.id));
 
 function stripControlChars(str: string): string {
@@ -733,6 +784,82 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
   const headsLabel = sanitizeLabel(obj.coin?.headsLabel, 'YES').slice(0, 24).trim() || 'YES';
   const tailsLabel = sanitizeLabel(obj.coin?.tailsLabel, 'NO').slice(0, 24).trim() || 'NO';
 
+  const defaultDice = createDefaultDiceConfig();
+  const rawDice = obj.dice;
+  const dice: DiceConfig = rawDice && typeof rawDice === 'object'
+    ? {
+        skin:
+          typeof rawDice.skin === 'string' && VALID_DICE_SKINS.has(rawDice.skin as DiceSkinId)
+            ? (rawDice.skin as DiceSkinId)
+            : defaultDice.skin,
+        usePipsOnD6: rawDice.usePipsOnD6 !== false,
+        modifier:
+          typeof rawDice.modifier === 'number' && Number.isFinite(rawDice.modifier)
+            ? Math.max(-50, Math.min(50, Math.round(rawDice.modifier)))
+            : 0,
+        keepRule:
+          typeof rawDice.keepRule === 'string' &&
+          VALID_KEEP_RULES.has(rawDice.keepRule as DiceKeepRule)
+            ? (rawDice.keepRule as DiceKeepRule)
+            : 'sum',
+        pool: Array.isArray(rawDice.pool) && rawDice.pool.length > 0
+          ? rawDice.pool.slice(0, 24).map((item) => {
+              const kind =
+                typeof item?.kind === 'string' && VALID_DIE_KINDS.has(item.kind as DieKind)
+                  ? (item.kind as DieKind)
+                  : 'd6';
+              const sides =
+                typeof item?.sides === 'number' && Number.isFinite(item.sides)
+                  ? Math.max(2, Math.min(1000, Math.round(item.sides)))
+                  : kind === 'dF'
+                    ? 3
+                    : 6;
+              return {
+                id: sanitizeId(item?.id, 'die'),
+                kind,
+                sides,
+              };
+            })
+          : defaultDice.pool,
+      }
+    : defaultDice;
+
+  const defaultDraw = createDefaultDrawConfig();
+  const rawDraw = obj.draw;
+  const draw: DrawConfig = rawDraw && typeof rawDraw === 'object'
+    ? {
+        skin:
+          typeof rawDraw.skin === 'string' && VALID_CARD_SKINS.has(rawDraw.skin as CardSkinId)
+            ? (rawDraw.skin as CardSkinId)
+            : defaultDraw.skin,
+        deckType:
+          typeof rawDraw.deckType === 'string' &&
+          VALID_DECK_TYPES.has(rawDraw.deckType as DeckTypeId)
+            ? (rawDraw.deckType as DeckTypeId)
+            : defaultDraw.deckType,
+        ...(typeof rawDraw.sourceWheelId === 'string' &&
+        wheels[idRemap.get(rawDraw.sourceWheelId) ?? rawDraw.sourceWheelId]
+          ? { sourceWheelId: idRemap.get(rawDraw.sourceWheelId) ?? rawDraw.sourceWheelId }
+          : {}),
+        drawCount:
+          typeof rawDraw.drawCount === 'number' && Number.isFinite(rawDraw.drawCount)
+            ? Math.max(1, Math.min(10, Math.round(rawDraw.drawCount)))
+            : 1,
+        handCount:
+          typeof rawDraw.handCount === 'number' && Number.isFinite(rawDraw.handCount)
+            ? Math.max(1, Math.min(6, Math.round(rawDraw.handCount)))
+            : 1,
+        handNames: Array.isArray(rawDraw.handNames) && rawDraw.handNames.length > 0
+          ? Array.from({ length: 6 }, (_, idx) => {
+              const candidate = rawDraw.handNames?.[idx];
+              return sanitizeLabel(candidate, `Hand ${idx + 1}`).slice(0, 32);
+            })
+          : defaultDraw.handNames,
+        dealFaceDown: Boolean(rawDraw.dealFaceDown),
+        autoReshuffle: Boolean(rawDraw.autoReshuffle),
+      }
+    : defaultDraw;
+
   return {
     schemaVersion: 1,
     activeWheelId,
@@ -743,6 +870,8 @@ export function sanitizeWorkspaceData(raw: unknown): WorkspaceData | null {
       tailsLabel,
       skin: coinSkin,
     },
+    dice,
+    draw,
     preferences: {
       theme,
       defaultWheelSkin,

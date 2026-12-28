@@ -1,4 +1,11 @@
-import type { CoinSkinId, SlicePaletteId, ThemeId, WheelSkinId } from './types';
+import type {
+  CardSkinId,
+  CoinSkinId,
+  DiceSkinId,
+  SlicePaletteId,
+  ThemeId,
+  WheelSkinId,
+} from './types';
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -534,6 +541,98 @@ export const COIN_SKINS: CoinSkinMeta[] = [
   { id: 'neon-token', name: 'Arcade Token', tagline: 'Dark anodized alloy with laser-etched glow' },
   { id: 'vintage-brass', name: 'Heirloom Brass', tagline: 'Weathered antique bronze with compass engraving' },
   { id: 'prism-foil', name: 'Silver Prism', tagline: 'Polished sterling silver with iridescent sheen' },
+];
+
+export interface DiceSkinMeta {
+  id: DiceSkinId;
+  name: string;
+  tagline: string;
+  swatch: string;
+  swatchEdge: string;
+}
+
+export const DICE_SKINS: DiceSkinMeta[] = [
+  {
+    id: 'casino-ivory',
+    name: 'Casino Ivory',
+    tagline: 'Cream parlor resin with recessed ebony & crimson pips',
+    swatch: '#f6efe2',
+    swatchEdge: '#b82534',
+  },
+  {
+    id: 'obsidian-gold',
+    name: 'Obsidian & Gold',
+    tagline: 'Matte onyx facets with engraved molten gold numerals',
+    swatch: '#19171d',
+    swatchEdge: '#e6b858',
+  },
+  {
+    id: 'ruby-acrylic',
+    name: 'Vegas Ruby',
+    tagline: 'Precision crimson acrylic with crisp white indices',
+    swatch: '#b91c2e',
+    swatchEdge: '#fff5f5',
+  },
+  {
+    id: 'emerald-jade',
+    name: 'Imperial Jade',
+    tagline: 'Polished deep emerald stone with warm brass edges',
+    swatch: '#0f6a48',
+    swatchEdge: '#f1cf7a',
+  },
+  {
+    id: 'cyber-prism',
+    name: 'Cyber Prism',
+    tagline: 'Smoked glass body with luminous theme-accent wireframes',
+    swatch: '#0d1526',
+    swatchEdge: '#38bdf8',
+  },
+];
+
+export interface CardSkinMeta {
+  id: CardSkinId;
+  name: string;
+  tagline: string;
+  swatchBack: string;
+  swatchTrim: string;
+}
+
+export const CARD_SKINS: CardSkinMeta[] = [
+  {
+    id: 'royal-parlor',
+    name: 'Grand Parlor',
+    tagline: 'Warm linen stock with crimson & gold diamond filigree',
+    swatchBack: '#7f1625',
+    swatchTrim: '#e8c16d',
+  },
+  {
+    id: 'obsidian-foil',
+    name: 'Obsidian Foil',
+    tagline: 'Matte jet-black stock with Art Deco metallic foil faces',
+    swatchBack: '#15141a',
+    swatchTrim: '#dfb15b',
+  },
+  {
+    id: 'casino-linen',
+    name: 'Casino Linen',
+    tagline: 'Crisp tournament white stock with classic navy lattice back',
+    swatchBack: '#16376b',
+    swatchTrim: '#f3f6fb',
+  },
+  {
+    id: 'celestial-gilt',
+    name: 'Celestial Gilt',
+    tagline: 'Midnight indigo astrolabe back & gilded parchment faces',
+    swatchBack: '#1c1842',
+    swatchTrim: '#f3d485',
+  },
+  {
+    id: 'neon-holo',
+    name: 'Neon Holo',
+    tagline: 'Dark glass cards with theme-glow neon borders & grid back',
+    swatchBack: '#0a1220',
+    swatchTrim: '#38bdf8',
+  },
 ];
 
 export interface SlicePaletteMeta {

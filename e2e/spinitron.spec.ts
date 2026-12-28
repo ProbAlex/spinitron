@@ -111,6 +111,51 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(shotsDir, 'desktop-coin-flipper.png') });
 
+    // Dice tab: test polyhedral presets, multi-dice roll, individual numbers + total, and skins
+    await page.getByRole('button', { name: /^dice$/i }).first().click();
+    await expect(page.getByTestId('dice-roll-cta')).toBeVisible();
+    await page.getByRole('button', { name: /full poly set|poly set/i }).first().click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByTestId('dice-roll-cta').click();
+    await page.waitForTimeout(300);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.getByRole('button', { name: /obsidian & gold/i }).first().click();
+    await page.waitForTimeout(200);
+    const diceOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(diceOverflow).toBe(false);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-dice-tray.png') });
+
+    // Draw tab: test 104-card shoe, Classic 54 + Jokers, Loco! 108, and multi-hand dealing
+    await page.getByRole('button', { name: /^draw$/i }).first().click();
+    await expect(page.getByTestId('draw-cta')).toBeVisible();
+    // Switch to 104-card Casino Shoe and verify 104 cards
+    await page.getByRole('button', { name: /104/i }).first().click();
+    await expect(page.getByText(/104\s*\/\s*104/).first()).toBeVisible();
+    // Draw 5 cards with Classic 54 + Jokers
+    await page.getByRole('button', { name: /54/i }).first().click();
+    await page.getByRole('button', { name: /^5$/ }).first().click();
+    await page.getByTestId('draw-cta').click();
+    await expect(page.getByText(/49\s*\/\s*54/).first()).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-draw-classic.png') });
+
+    // Switch to Loco! (108) with 3 Hands and Deal Round to all hands
+    await page.getByRole('button', { name: /loco/i }).first().click();
+    await expect(page.getByText(/108\s*\/\s*108/).first()).toBeVisible();
+    await page.getByRole('button', { name: /increase number of hands/i }).click();
+    await page.getByRole('button', { name: /increase number of hands/i }).click();
+    await page.getByRole('group', { name: /number of cards to draw/i }).getByRole('button', { name: /^3$/ }).click();
+    await page.getByRole('button', { name: /deal.*all hands/i }).click();
+    await expect(page.getByText(/99\s*\/\s*108/).first()).toBeVisible();
+    await page.waitForTimeout(250);
+    const drawOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(drawOverflow).toBe(false);
+    await page.screenshot({ path: path.join(shotsDir, 'desktop-draw-loco-hands.png') });
+
     // Library view: verify pinned Favorites section, reordering, filtering, and favoriting
     await page.getByRole('button', { name: /^library$/i }).first().click();
     await expect(page.getByText(/Movie Night Genre/i)).toBeVisible();
@@ -324,6 +369,26 @@ test.describe('Spinitron End-to-End & Visual QA', () => {
     await phonePage.getByRole('button', { name: /^coin$/i }).first().click();
     await phonePage.waitForTimeout(250);
     await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-coin-earth-yellow.png') });
+
+    // Mobile Dice & Draw zero-overflow QA
+    await phonePage.getByRole('button', { name: /^dice$/i }).first().click();
+    await expect(phonePage.getByTestId('dice-roll-cta')).toBeVisible();
+    await phonePage.waitForTimeout(200);
+    const mobileDiceOverflow = await phonePage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(mobileDiceOverflow).toBe(false);
+    await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-dice.png') });
+
+    await phonePage.getByRole('button', { name: /^draw$/i }).first().click();
+    await expect(phonePage.getByTestId('draw-cta')).toBeVisible();
+    await phonePage.getByTestId('draw-cta').click();
+    await phonePage.waitForTimeout(200);
+    const mobileDrawOverflow = await phonePage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(mobileDrawOverflow).toBe(false);
+    await phonePage.screenshot({ path: path.join(shotsDir, 'mobile-draw.png') });
 
     await phoneCtx.close();
     expect(errors).toEqual([]);

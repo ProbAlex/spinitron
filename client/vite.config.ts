@@ -22,7 +22,7 @@ export default defineConfig({
       manifest: {
         name: 'Spinitron',
         short_name: 'Spinitron',
-        description: 'Decision wheels, nested sub-wheel probability normalization, and a 3D coin flipper.',
+        description: 'Decision wheels, 3D coin flipper, polyhedral dice tray, and multi-hand card shoe.',
         theme_color: '#16070a',
         background_color: '#16070a',
         display: 'standalone',
@@ -61,6 +61,18 @@ export default defineConfig({
             name: 'Flip Coin',
             short_name: 'Coin',
             url: '/?view=coin',
+            icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+          },
+          {
+            name: 'Roll Dice',
+            short_name: 'Dice',
+            url: '/?view=dice',
+            icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+          },
+          {
+            name: 'Draw Cards',
+            short_name: 'Draw',
+            url: '/?view=draw',
             icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
           },
         ],

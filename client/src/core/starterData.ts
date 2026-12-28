@@ -1,4 +1,29 @@
-import type { Wheel, WorkspaceData } from './types';
+import type { DiceConfig, DrawConfig, Wheel, WorkspaceData } from './types';
+
+export function createDefaultDiceConfig(): DiceConfig {
+  return {
+    skin: 'casino-ivory',
+    usePipsOnD6: true,
+    modifier: 0,
+    keepRule: 'sum',
+    pool: [
+      { id: 'die-init-1', kind: 'd6', sides: 6 },
+      { id: 'die-init-2', kind: 'd6', sides: 6 },
+    ],
+  };
+}
+
+export function createDefaultDrawConfig(): DrawConfig {
+  return {
+    skin: 'royal-parlor',
+    deckType: 'standard-52',
+    drawCount: 1,
+    handCount: 1,
+    handNames: ['Hand 1', 'Hand 2', 'Hand 3', 'Hand 4', 'Hand 5', 'Hand 6'],
+    dealFaceDown: false,
+    autoReshuffle: false,
+  };
+}
 
 export function createStarterWorkspace(): WorkspaceData {
   const now = new Date().toISOString();
@@ -170,6 +195,8 @@ export function createStarterWorkspace(): WorkspaceData {
       tailsLabel: 'NO',
       skin: 'royal-mint',
     },
+    dice: createDefaultDiceConfig(),
+    draw: createDefaultDrawConfig(),
     preferences: {
       theme: 'fire-red',
       defaultWheelSkin: 'grand-roulette',

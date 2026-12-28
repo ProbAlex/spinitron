@@ -4,6 +4,8 @@ import type {
   AuthUser,
   CoinConfig,
   CoinFlipRecord,
+  DiceConfig,
+  DrawConfig,
   NavDestination,
   RouletteStyle,
   SlicePaletteId,
@@ -16,7 +18,11 @@ import type {
   WorkspacePreferences,
 } from '../core/types';
 import type { WheelTemplate } from '../core/templates';
-import { createStarterWorkspace } from '../core/starterData';
+import {
+  createDefaultDiceConfig,
+  createDefaultDrawConfig,
+  createStarterWorkspace,
+} from '../core/starterData';
 import { applyThemeToDocument, resolveSliceColor } from '../core/themes';
 import { cryptoShuffle, wouldCreateCycle } from '../core/probability';
 import { makeId, sanitizeWorkspaceData } from '../core/importExport';
@@ -126,6 +132,10 @@ interface SpinitronState {
   updateCoinConfig: (patch: Partial<CoinConfig>) => void;
   recordCoinFlip: (side: 'heads' | 'tails', label: string) => void;
   clearCoinHistory: () => void;
+
+  // Dice & Draw
+  updateDiceConfig: (patch: Partial<DiceConfig>) => void;
+  updateDrawConfig: (patch: Partial<DrawConfig>) => void;
 
   // Preferences & themes
   setTheme: (theme: ThemeId) => void;
@@ -484,11 +494,17 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
       const startVersion = mutationVersion;
       cloudReady = false;
 
-      // Honor ?view=coin or ?view=library PWA shortcut
+      // Honor ?view=coin|dice|draw|library PWA shortcut
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         const view = params.get('view');
-        if (view === 'coin' || view === 'library' || view === 'spin') {
+        if (
+          view === 'coin' ||
+          view === 'dice' ||
+          view === 'draw' ||
+          view === 'library' ||
+          view === 'spin'
+        ) {
           set({ nav: view });
         }
       }
@@ -1749,6 +1765,45 @@ export const useSpinitronStore = create<SpinitronState>((set, get) => {
     },
 
     clearCoinHistory: () => set({ coinHistory: [] }),
+
+    updateDiceConfig: (patch) => {
+      commitWorkspace((prev) => {
+        const current = prev.dice ?? createDefaultDiceConfig();
+        const next: DiceConfig = { ...current, ...patch };
+        if (patch.modifier !== undefined) {
+          next.modifier = Math.max(-50, Math.min(50, Math.round(patch.modifier)));
+        }
+        if (patch.pool !== undefined) {
+          next.pool = patch.pool.slice(0, 24);
+          if (next.pool.length === 0) {
+            next.pool = createDefaultDiceConfig().pool;
+          }
+        }
+        return { ...prev, dice: next };
+      });
+    },
+
+    updateDrawConfig: (patch) => {
+      commitWorkspace((prev) => {
+        const current = prev.draw ?? createDefaultDrawConfig();
+        const next: DrawConfig = { ...current, ...patch };
+        if (patch.drawCount !== undefined) {
+          next.drawCount = Math.max(1, Math.min(10, Math.round(patch.drawCount)));
+        }
+        if (patch.handCount !== undefined) {
+          next.handCount = Math.max(1, Math.min(6, Math.round(patch.handCount)));
+        }
+        if (patch.handNames !== undefined) {
+          next.handNames = Array.from({ length: 6 }, (_, idx) => {
+            const raw = patch.handNames?.[idx] ?? current.handNames[idx] ?? `Hand ${idx + 1}`;
+            // eslint-disable-next-line no-control-regex
+            const clean = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 32);
+            return clean || `Hand ${idx + 1}`;
+          });
+        }
+        return { ...prev, draw: next };
+      });
+    },
 
     setTheme: (theme) => {
       commitWorkspace((prev) => ({

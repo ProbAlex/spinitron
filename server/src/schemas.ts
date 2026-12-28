@@ -47,6 +47,79 @@ export const coinSkinIdSchema = z.enum([
   'prism-foil',
 ]);
 
+export const diceSkinIdSchema = z.enum([
+  'casino-ivory',
+  'obsidian-gold',
+  'ruby-acrylic',
+  'emerald-jade',
+  'cyber-prism',
+]);
+
+export const dieKindSchema = z.enum([
+  'd2',
+  'd4',
+  'd6',
+  'd8',
+  'd10',
+  'd12',
+  'd20',
+  'd100',
+  'dF',
+  'custom',
+]);
+
+export const diceKeepRuleSchema = z.enum([
+  'sum',
+  'highest',
+  'lowest',
+  'drop-lowest',
+  'drop-highest',
+]);
+
+export const dicePoolItemSchema = z.object({
+  id: z.string().min(1).max(128),
+  kind: dieKindSchema,
+  sides: z.number().int().min(2).max(1000),
+});
+
+export const diceConfigSchema = z.object({
+  skin: diceSkinIdSchema,
+  usePipsOnD6: z.boolean(),
+  modifier: z.number().int().min(-50).max(50),
+  keepRule: diceKeepRuleSchema,
+  pool: z.array(dicePoolItemSchema).min(1).max(24),
+});
+
+export const cardSkinIdSchema = z.enum([
+  'royal-parlor',
+  'obsidian-foil',
+  'casino-linen',
+  'celestial-gilt',
+  'neon-holo',
+]);
+
+export const deckTypeIdSchema = z.enum([
+  'standard-52',
+  'standard-54',
+  'double-104',
+  'double-108',
+  'loco-108',
+  'euchre-24',
+  'tarot-22',
+  'wheel-deck',
+]);
+
+export const drawConfigSchema = z.object({
+  skin: cardSkinIdSchema,
+  deckType: deckTypeIdSchema,
+  sourceWheelId: z.string().min(1).max(128).optional(),
+  drawCount: z.number().int().min(1).max(10),
+  handCount: z.number().int().min(1).max(6),
+  handNames: z.array(noControlChars(z.string().min(1).max(32))).min(1).max(6),
+  dealFaceDown: z.boolean(),
+  autoReshuffle: z.boolean(),
+});
+
 export const slicePaletteIdSchema = z.enum([
   'theme-harmony',
   'casino-alternating',
@@ -177,6 +250,8 @@ export const workspaceDataSchema = z
       }),
     wheelOrder: z.array(z.string().min(1).max(128)).max(200),
     coin: coinConfigSchema,
+    dice: diceConfigSchema.optional(),
+    draw: drawConfigSchema.optional(),
     preferences: workspacePreferencesSchema,
   })
   .superRefine((data, ctx) => {

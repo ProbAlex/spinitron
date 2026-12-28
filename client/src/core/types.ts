@@ -33,7 +33,75 @@ export type SlicePaletteId =
   | 'high-contrast'
   | 'pastel-velvet';
 
-export type NavDestination = 'spin' | 'coin' | 'library';
+export type NavDestination = 'spin' | 'coin' | 'dice' | 'draw' | 'library';
+
+export type DiceSkinId =
+  | 'casino-ivory'
+  | 'obsidian-gold'
+  | 'ruby-acrylic'
+  | 'emerald-jade'
+  | 'cyber-prism';
+
+export type DieKind =
+  | 'd2'
+  | 'd4'
+  | 'd6'
+  | 'd8'
+  | 'd10'
+  | 'd12'
+  | 'd20'
+  | 'd100'
+  | 'dF'
+  | 'custom';
+
+export type DiceKeepRule =
+  | 'sum'
+  | 'highest'
+  | 'lowest'
+  | 'drop-lowest'
+  | 'drop-highest';
+
+export interface DicePoolItem {
+  id: string;
+  kind: DieKind;
+  sides: number;
+}
+
+export interface DiceConfig {
+  skin: DiceSkinId;
+  usePipsOnD6: boolean;
+  modifier: number;
+  keepRule: DiceKeepRule;
+  pool: DicePoolItem[];
+}
+
+export type CardSkinId =
+  | 'royal-parlor'
+  | 'obsidian-foil'
+  | 'casino-linen'
+  | 'celestial-gilt'
+  | 'neon-holo';
+
+export type DeckTypeId =
+  | 'standard-52'
+  | 'standard-54'
+  | 'double-104'
+  | 'double-108'
+  | 'loco-108'
+  | 'euchre-24'
+  | 'tarot-22'
+  | 'wheel-deck';
+
+export interface DrawConfig {
+  skin: CardSkinId;
+  deckType: DeckTypeId;
+  sourceWheelId?: string;
+  drawCount: number;
+  handCount: number;
+  handNames: string[];
+  dealFaceDown: boolean;
+  autoReshuffle: boolean;
+}
 
 export type RouletteStyle = 'european' | 'american';
 
@@ -112,6 +180,8 @@ export interface WorkspaceData {
   wheels: Record<string, Wheel>;
   wheelOrder: string[];
   coin: CoinConfig;
+  dice?: DiceConfig;
+  draw?: DrawConfig;
   preferences: WorkspacePreferences;
 }
 

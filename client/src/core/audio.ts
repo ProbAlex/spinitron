@@ -267,6 +267,170 @@ class SpinitronAudioEngine {
       osc.stop(t + 0.09);
     });
   }
+
+  public playDiceRoll(diceCount: number, enabled: boolean, volume: number): void {
+    if (!enabled || volume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const taps = Math.min(14, Math.max(5, diceCount * 3));
+    for (let i = 0; i < taps; i++) {
+      const progress = i / Math.max(1, taps - 1);
+      // Accelerating initial rattle settling out into spaced wooden-tray taps
+      const offset = progress * progress * 0.42 + (i % 2) * 0.014;
+      const t = now + offset;
+      const amp = volume * (0.14 - progress * 0.06);
+
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = i % 3 === 0 ? 'triangle' : 'square';
+      const baseFreq = 320 + ((i * 197) % 520) + progress * 140;
+      osc.frequency.setValueAtTime(baseFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(110 + (i % 4) * 28, t + 0.028);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(980 + (i % 5) * 260, t);
+      filter.Q.setValueAtTime(2.2, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(Math.max(0.01, amp), t + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      this.attachCleanup(osc, gain, filter);
+
+      osc.start(t);
+      osc.stop(t + 0.042);
+    }
+  }
+
+  public playDiceSettle(enabled: boolean, volume: number): void {
+    if (!enabled || volume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(580, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.045);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1100, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume * 0.14, now + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    this.attachCleanup(osc, gain, filter);
+
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  private playFilteredNoiseBurst(
+    ctx: AudioContext,
+    startTime: number,
+    durationSec: number,
+    centerFreq: number,
+    q: number,
+    gainPeak: number,
+  ): void {
+    const sampleCount = Math.max(64, Math.floor(ctx.sampleRate * durationSec));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      // Exponentially decaying white noise simulates crisp linen card snap
+      const env = Math.exp((-i / sampleCount) * 4.2);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(centerFreq, startTime);
+    filter.Q.setValueAtTime(q, startTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(Math.max(0.0001, gainPeak), startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+
+    src.start(startTime);
+    src.stop(startTime + durationSec + 0.01);
+  }
+
+  public playCardDeal(count: number, enabled: boolean, volume: number): void {
+    if (!enabled || volume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const snaps = Math.min(8, Math.max(1, count));
+    for (let i = 0; i < snaps; i++) {
+      const t = now + i * 0.055;
+      this.playFilteredNoiseBurst(
+        ctx,
+        t,
+        0.048,
+        2400 + (i % 3) * 280,
+        1.4,
+        volume * 0.22,
+      );
+    }
+  }
+
+  public playCardShuffle(enabled: boolean, volume: number): void {
+    if (!enabled || volume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 11 rapid riffle snaps mimicking a bridge shuffle
+    for (let i = 0; i < 11; i++) {
+      const t = now + i * 0.026;
+      this.playFilteredNoiseBurst(
+        ctx,
+        t,
+        0.032,
+        1850 + (i % 4) * 340,
+        1.9,
+        volume * (0.14 + (i % 2) * 0.04),
+      );
+    }
+  }
+
+  public playCardFlip(enabled: boolean, volume: number): void {
+    if (!enabled || volume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playFilteredNoiseBurst(ctx, ctx.currentTime, 0.04, 3100, 1.8, volume * 0.16);
+  }
 }
 
 export const audioEngine = new SpinitronAudioEngine();
